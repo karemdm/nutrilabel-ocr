@@ -24,10 +24,10 @@ from nutrilabel.extraction.layout import Line, group_lines, median_height, split
 from nutrilabel.extraction.nutrients import (
     HEADER_100G,
     HEADER_SERVING,
-    SERVING_SIZE_LINE,
     IGNORED,
     NOISE_LINE,
     NUTRIENTS,
+    SERVING_SIZE_LINE,
     USDA_MARKERS,
     normalize_text,
 )
@@ -519,7 +519,6 @@ class NutritionExtractor:
         anchor_lines = {a.line_idx for a in anchors}
         cues: list[tuple[float, str]] = []
         order: list[tuple[int, float]] = []  # reading position (line, x) of each cue
-        size_lines: set[int] = set()
         for li, line in enumerate(lines):
             if line.bbox.y0 > table_bottom:
                 continue
@@ -527,14 +526,14 @@ class NutritionExtractor:
             norm = normalize_text(text)
             if len(norm) != len(text):
                 continue
-            if SERVING_SIZE_LINE.search(norm) and li not in anchor_lines:
-                size_lines.add(li)  # "Serving size (100g)": says nothing about a column
-                continue
+            size_line = bool(SERVING_SIZE_LINE.search(norm)) and li not in anchor_lines
             in_body = li in anchor_lines
             for rx, basis in ((HEADER_100G, "100g"), (_BARE_100, "100g"),
                               (HEADER_SERVING, "serving")):
                 if in_body and rx is not HEADER_100G:
                     continue  # "Energy per serving" inside the table body is not a header
+                if size_line and basis == "100g":
+                    continue  # "Serving size: 30 g (100g)": the 100 g is the weight of the serving
                 for mt in rx.finditer(norm):
                     idx = [i for i, (s, e) in enumerate(offsets) if s < mt.end() and e > mt.start()]
                     if not idx:
@@ -552,12 +551,11 @@ class NutritionExtractor:
             best_cue: dict[int, tuple[float, str]] = {}
             near = [(o, x, b) for o, (x, b) in sorted(zip(order, cues))
                     if centers[0] is not None and abs(centers[0] - x) <= limit]
-            single = len([c for k, c in enumerate(centers)
-                          if c is not None and k not in self._pct_cols]) == 1
-            if single and len({b for _, _, b in near}) > 1:
-                # One value column under a header naming both bases ("Per 100 g (1 serving)",
-                # "Per 100 ml" over "Serving"): they describe one column, the first named wins.
-                cues = [(x, b) for _, x, b in near[:1]]
+            if (len([c for c in centers if c is not None]) == 1 and near
+                    and any(b != near[0][2] and o[0] - near[0][0][0] <= 1 for o, _, b in near)):
+                # One value column under a header cell naming both bases ("Per 100 g (1 serving)",
+                # "Per 100ml" over "Serving*"): the first basis named is the column's.
+                cues = [(near[0][1], near[0][2])]
             for x, basis in cues:
                 usable = [k for k, c in enumerate(centers)
                           if c is not None and k not in self._pct_cols]
@@ -581,7 +579,8 @@ class NutritionExtractor:
             if k < len(bases):
                 bases[k] = "pct"  # "% of reference intake" column without "%" signs
         body_text = normalize_text(" ".join(
-            ln.text_with_offsets()[0] for li, ln in enumerate(lines) if li not in size_lines))
+            ln.text_with_offsets()[0] for ln in lines
+            if not SERVING_SIZE_LINE.search(normalize_text(ln.text_with_offsets()[0]))))
         usda = bool(USDA_MARKERS.search(doc_text)) and not HEADER_100G.search(body_text)
         has_100g_cue = any(b == "100g" for _, b in cues)
         if usda and not has_100g_cue:

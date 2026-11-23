@@ -256,3 +256,28 @@ def test_serving_size_line_with_100g_is_not_a_100g_column_header():
     got = extract(ws)
     assert got["fat_serving"] == 47 and got["proteins_serving"] == 22
     assert not any(k.endswith("_100g") for k in got)
+
+
+def test_serving_size_line_still_marks_a_headerless_table_as_per_serving():
+    """"Tamaño de porción: 40g" is the only header: its serving wording stays a cue."""
+    ws = words(
+        (0, [(100, "Tamaño"), (190, "de"), (230, "porción:"), (330, "40g")]),
+        (40, [(0, "Grasas"), (400, "3g")]),
+        (80, [(0, "Proteínas"), (400, "5g")]),
+        (120, [(0, "Sal"), (400, "0,5g")]),
+    )
+    got = extract(ws)
+    assert got == {"fat_serving": 3, "proteins_serving": 5, "salt_serving": 0.5}
+
+
+def test_two_column_header_keeps_the_nearest_cue_per_column():
+    """A "% RI" column next to the value column must not trigger the single-column rule."""
+    ws = words(
+        (0, [(300, "1"), (340, "porción"), (500, "por"), (550, "porción")]),
+        (40, [(300, "100"), (360, "g"), (500, "50"), (540, "g"), (640, "IR")]),
+        (80, [(0, "Grasas"), (300, "13,4g"), (500, "6,7g"), (650, "13")]),
+        (120, [(0, "Proteínas"), (300, "9g"), (500, "4g"), (650, "9")]),
+        (160, [(0, "Sal"), (300, "2,3g"), (500, "1,2g"), (650, "20")]),
+    )
+    got = extract(ws)
+    assert got["fat_100g"] == 13.4
