@@ -231,6 +231,10 @@ HEADER_SERVING = re.compile(
     r"serving|portion|porcion|porzione|porce|portie|porcao|porcja|\bper\s+\w+\s*\(|"
     r"\bpar\s+part|\bpro\s+portion|\bbar\b|\bbiscuit|\bslice|\bpiece|\bpack\b|\bcup\b"
 )
+# "Serving size: 30 g (100g)": a statement about the serving, not a "per 100 g" column header.
+SERVING_SIZE_LINE = re.compile(
+    r"\bserv\w*\.?\s*siz|\b(?:tamano|tamanho|taille|portionsgrosse|dimensione)\b"
+)
 # "% of reference intake / daily value" columns, which are not reported.
 HEADER_PCT = re.compile(
     r"%|\b(?:ar|ri|gda|dv|vd|vq|vnr|nrv|ajr|cdr|ir|rda|vrn|ddr|rm|ri\*+|ar\*+)\b|"

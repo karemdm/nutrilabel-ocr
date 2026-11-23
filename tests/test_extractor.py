@@ -215,3 +215,44 @@ def test_brazilian_label_with_percent_daily_value_column():
         "proteins_serving": 11, "fat_serving": 19, "saturated_fat_serving": 8.1,
         "fiber_serving": 2.8, "sodium_serving": 1405,
     }
+
+
+def test_header_naming_both_bases_over_one_column_uses_the_first():
+    """"Per 100 g (1 serving)" over a single column of values: one column, the first basis named."""
+    ws = words(
+        (40, [(260, "Por"), (310, "100"), (360, "g"), (400, "(1"), (440, "Porción)")]),
+        (80, [(0, "Grasas"), (400, "11"), (430, "g")]),
+        (120, [(0, "Proteínas"), (400, "19"), (430, "g")]),
+        (160, [(0, "Sal"), (400, "1,4"), (440, "g")]),
+    )
+    got = extract(ws)
+    assert got == {"fat_100g": 11, "proteins_100g": 19, "salt_100g": 1.4}
+
+
+def test_stacked_header_per_100ml_over_serving_is_one_column():
+    """"Per 100ml" with "Serving*" on the next line is one header cell, not two columns."""
+    ws = words(
+        (40, [(300, "Per100ml")]),
+        (70, [(350, "Serving*")]),
+        (120, [(0, "Fat"), (380, "4.8g")]),
+        (160, [(0, "Protein"), (380, "3.4g")]),
+        (200, [(0, "Salt"), (370, "0.30g")]),
+    )
+    got = extract(ws)
+    assert got == {"fat_100g": 4.8, "proteins_100g": 3.4, "salt_100g": 0.3}
+
+
+def test_serving_size_line_with_100g_is_not_a_100g_column_header():
+    """"Serv. Size (100g)" states the serving weight; the table below is per serving."""
+    ws = words(
+        (0, [(120, "Serv."), (190, "Size/Porcion/Portion"), (430, "(100g)")]),
+        (40, [(120, "Amount"), (200, "Per"), (240, "Serving/Quantité"), (400, "par"), (440, "portion")]),
+        (80, [(120, "Calories/Calorias"), (480, "570")]),
+        (120, [(120, "Total"), (170, "Fat/Grasa"), (400, "47g"), (480, "60%")]),
+        (160, [(120, "Saturated"), (190, "Fat/Grasa"), (420, "9g"), (480, "45%")]),
+        (200, [(120, "Sodium/Sodio"), (300, "390mg"), (480, "17%")]),
+        (240, [(120, "Protein/Proteina"), (320, "22g")]),
+    )
+    got = extract(ws)
+    assert got["fat_serving"] == 47 and got["proteins_serving"] == 22
+    assert not any(k.endswith("_100g") for k in got)
