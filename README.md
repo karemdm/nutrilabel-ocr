@@ -346,11 +346,11 @@ OCR latency.
 
 | Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR s/img |
 |---|---:|---:|---:|---:|---:|---:|
-| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.834** | 0.887 | 0.787 | 41.9 % | 98.0 % | - |
-| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.742** | 0.774 | 0.712 | 20.1 % | 95.8 % | 119.0 |
-| `rapidocr` (ONNX, CPU) | **0.730** | 0.856 | 0.636 | 17.6 % | 88.3 % | 5.7 |
-| `doctr` | 0.699 | 0.808 | 0.617 | 18.1 % | 80.6 % | 4.1 |
-| `easyocr` | 0.544 | 0.677 | 0.454 | 6.0 % | 52.3 % | 8.6 |
+| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.848** | 0.901 | 0.800 | 43.7 % | 98.0 % | - |
+| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.753** | 0.786 | 0.723 | 21.6 % | 95.8 % | 119.0 |
+| `rapidocr` (ONNX, CPU) | **0.738** | 0.866 | 0.643 | 18.6 % | 88.3 % | 5.7 |
+| `doctr` | 0.713 | 0.824 | 0.628 | 19.1 % | 80.6 % | 4.1 |
+| `easyocr` | 0.547 | 0.682 | 0.457 | 6.0 % | 52.3 % | 8.6 |
 | `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | |
 | `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | |
 
@@ -359,13 +359,14 @@ the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated val
 recovered, with ~89 % precision, on real photos, without any training. The extractor was
 tuned on the train split only; the test split was held out. The open-source rows were run
 on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
-`ultralytics:s` has the highest F1 (0.742) thanks to recall: it reads 95.8 % of the annotated
-numbers and recovers more fields (recall 0.712 against 0.636). `rapidocr` is more precise
-(0.856 against 0.774) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
-remains the practical default; the F1 gap between the two is 0.012 on 199 images and was not
-tested for significance. On the 10 worst images of `ultralytics:s`, the larger `ultralytics:x`
-detector raised the F1 of 4 and the mean from 0.041 to 0.104; three of the four images that stay at 0 are
-extraction errors rather than OCR errors
+`ultralytics:s` has the highest F1 (0.753) thanks to recall: it reads 95.8 % of the annotated
+numbers and recovers more fields (recall 0.723 against 0.643). `rapidocr` is more precise
+(0.866 against 0.786) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
+remains the practical default; the F1 gap between the two is 0.015 on 199 images and was not
+tested for significance. On the 10 worst images of `ultralytics:s` as recorded before a column-assignment
+fix (the extractor read the right numbers under the wrong basis on three of them, which the fix
+repairs for both detectors), the larger `ultralytics:x` detector raised the F1 of 4 of the 10 and, after
+the fix, the mean from 0.341 to 0.404
 ([details](docs/benchmark.md#hard-image-comparison)). Other engines can be added by running the benchmark on your machine (it downloads
 650 MB of images and the engines' models), which also updates
 [docs/benchmark_results.md](docs/benchmark_results.md) and the charts below.

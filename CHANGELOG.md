@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `ultralytics` engine: the Ultralytics OCR solution (YOLO26 text detector + PP-OCRv6 recogniser), with detector size selectable as `ultralytics:n|s|m|l|x`, a new `ultralytics` extra and tests. Benchmark on the full test split (199 photos), `ultralytics:s`: F1 0.742, precision 0.774, recall 0.712, median OCR time 119.0 s per image (RapidOCR: F1 0.730, precision 0.856, recall 0.636, 5.7 s). On the 10 worst images, `ultralytics:x` raised the mean F1 from 0.041 to 0.104. `engine="auto"` keeps RapidOCR ahead of it: `ultralytics` is optional, AGPL-3.0 and much slower.
+- `ultralytics` engine: the Ultralytics OCR solution (YOLO26 text detector + PP-OCRv6 recogniser), with detector size selectable as `ultralytics:n|s|m|l|x`, a new `ultralytics` extra and tests. Benchmark on the full test split (199 photos), `ultralytics:s`: F1 0.753, precision 0.786, recall 0.723, median OCR time 119.0 s per image (RapidOCR: F1 0.738, precision 0.866, recall 0.643, 5.7 s). On the 10 worst images as first recorded, `ultralytics:x` raised the mean F1 from 0.041 to 0.104 (0.341 to 0.404 once the column fix below is applied to both). `engine="auto"` keeps RapidOCR ahead of it: `ultralytics` is optional, AGPL-3.0 and much slower.
+
+### Fixed
+
+- Column basis: a single value column under a header that names both bases ("Per 100 g (1 serving)", or "Per 100ml" stacked over "Serving*") now takes the first basis named instead of the nearest cue, and a "Serving size: ... (100g)" line no longer counts its 100 g as a column header (its serving wording still does). Re-scored from cached OCR on the 199-image test split: F1 `ultralytics:s` 0.742 to 0.753, `rapidocr` 0.730 to 0.738, `docTR` 0.701 to 0.713, `easyocr` 0.543 to 0.547, reference tokens 0.836 to 0.848. Images idx 48, 51 and 53 go from 0 to a perfect or near-perfect score; no image got worse.
 
 ## [0.1.0] - 2026-11-11
 
