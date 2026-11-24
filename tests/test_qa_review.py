@@ -44,3 +44,15 @@ def test_thousands_dot_survives_a_separate_unit_word():
     got = extract(ws)
     assert got["energy_kj_100g"] == 1873
     assert got["energy_kcal_100g"] == 448
+
+
+# ------------------------------------------------------------------ markup
+def test_less_than_values_in_markdown_are_not_stripped_as_tags():
+    from nutrilabel.extraction.markup import text_to_words
+
+    text = "| Nutrient | per 100 g |\n|---|---|\n| Fat | 3 g |\n| Sugars | <0.5 g | > x |\n"
+    toks = [w.text for w in text_to_words(text)]
+    assert "<0.5" in toks
+    html = "<table><tr><td>Salt</td><td>&lt;0.01 g</td></tr><tr><td>b</td><td><b>1</b></td></tr></table>"
+    toks = [w.text for w in text_to_words(html)]
+    assert "<0.01" in toks and "1" in toks
