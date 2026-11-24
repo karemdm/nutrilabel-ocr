@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         gold = gold_from_bio(s.tokens, s.labels)
         ocr_s = None
         try:
-            ocr = _ocr_cached(args.candidate, engine, s, out / "ocr", args.max_side)
+            ocr = _ocr_cached(args.candidate, engine, s, out / "ocr", args.max_side, args.split)
             ocr_s = round(ocr.elapsed_s, 3)
             sc = score_document(extractor.extract(ocr), gold)
             cand = Counts(len(sc.tp), len(sc.fp), len(sc.fn))

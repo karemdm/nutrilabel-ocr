@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Benchmark: cached OCR files now store the split, `--max-side` and engine options and are validated on read (a mismatch is a cache miss; old files without metadata are accepted with a one-time warning).
 - Parsing: words such as `Sol` or `log` were read as the numbers 501 and 10 g by the OCR digit fixes, and `1O3kJ` (capital J) was not repaired; letter-only tokens are now converted only when they are capital `O`s (zeros), and the unit match ignores case.
 - Parsing: a number and its unit printed as two words (`1.873` `kJ`) kept the thousands dot and became 1.873 kJ; it is now parsed together with the unit (1873 kJ).
 - Column basis: unit nouns (`bar`, `slice`, `cup`, ...) count as "per serving" cues only after `per` / `1`; a product name such as "Choco Bar" above a per-100 g table no longer turns it into a per-serving table.
