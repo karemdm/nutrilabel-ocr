@@ -185,3 +185,30 @@ def test_server_refuses_cross_origin_uploads_and_oversized_bodies(ui_server):
     assert status == 413
     status, _ = _http(ui_server, "GET", "/../../etc/passwd", host)
     assert status == 404
+
+
+# ------------------------------------------------------------------ engine adapters
+def test_vlm_none_answer_variants():
+    from nutrilabel.engines.vlm import is_none_answer
+
+    for t in ("NONE", " none ", "None.", "'NONE'", "```\nNONE\n```", "**NONE**"):
+        assert is_none_answer(t), t
+    assert not is_none_answer("| Fat | 3 g |")
+    assert not is_none_answer("None of the above 3 g")
+
+
+def test_adapters_accept_numpy_arrays_for_scores_and_texts():
+    from nutrilabel.engines.classic import paddle_v3_to_words, rapidocr_to_words
+
+    page = {"rec_texts": np.array(["Fat", "3 g"]), "rec_scores": np.array([0.9, 0.8]),
+            "rec_polys": np.array([[[0, 0], [30, 0], [30, 10], [0, 10]],
+                                   [[40, 0], [70, 0], [70, 10], [40, 10]]])}
+    out = paddle_v3_to_words([page])
+    assert [w.text for w in out] == ["Fat", "3 g"] and out[1].bbox.x0 == 40
+
+    class Out:
+        boxes = np.array([[[0, 0], [30, 0], [30, 10], [0, 10]]])
+        txts = np.array(["Fat"])
+        scores = np.array([0.9])
+
+    assert [w.text for w in rapidocr_to_words(Out())] == ["Fat"]

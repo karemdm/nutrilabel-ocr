@@ -22,6 +22,12 @@ VLM_PROMPT = (
 )
 
 
+def is_none_answer(text: str) -> bool:
+    """True when the model answered "NONE" (the prompt's way of saying there is no table), in any
+    casing and with the quotes, full stop or code fence models like to add."""
+    return text.strip().strip("`'\".* \n").upper() == "NONE"
+
+
 class PaddleOCRVLEngine(OCREngine):
     """PaddleOCR-VL document-parsing VLM (``paddleocr[doc-parser]>=3.3``).
 
@@ -149,7 +155,7 @@ class VLMEngine(OCREngine):
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
             data = json.loads(resp.read().decode("utf-8"))
         text = data["choices"][0]["message"]["content"] or ""
-        if text.strip().upper() == "NONE":
+        if is_none_answer(text):
             return []
         return text_to_words(text)
 
@@ -229,7 +235,7 @@ class HFVLMEngine(OCREngine):
         from nutrilabel.extraction.markup import text_to_words
 
         text = self.generate_text(image)
-        if text.strip().upper() == "NONE":
+        if is_none_answer(text):
             return []
         return text_to_words(text)
 
