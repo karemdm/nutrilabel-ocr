@@ -325,3 +325,29 @@ def test_unit_normalisation_in_scoring_and_recall_counts():
     d = rep.to_dict()
     assert (d["tp"], d["fp"], d["fn"]) == (1, 0, 1)
     assert d["perfect_document_rate"] == 0.5 and d["ocr_value_recall"] == 1.0
+
+
+def test_ui_refuses_decompression_bombs_before_decoding():
+    import io
+
+    from PIL import Image
+
+    from nutrilabel.ui.server import MAX_PIXELS, analyse_image
+
+    side = int(MAX_PIXELS ** 0.5) + 10
+    buf = io.BytesIO()
+    Image.new("L", (side, side)).save(buf, format="PNG")
+    assert len(buf.getvalue()) < 5_000_000
+    out = analyse_image(buf.getvalue(), "auto", "big.png")
+    assert "too large" in out["error"] and out["name"] == "big.png"
+    assert "error" in analyse_image(b"not an image", "auto", "x")
+
+
+def test_snapshot_payload_cannot_close_the_script_element():
+    from nutrilabel.ui import page_html
+
+    evil = "</script><script>alert(1)</script><!-- x"
+    html = page_html({"engine": "e", "items": [{"name": evil}], "active": 0})
+    start = html.index("window.__PRELOADED__")
+    block = html[start: html.index(";</script>", start)]
+    assert "</" not in block and "<!--" not in block

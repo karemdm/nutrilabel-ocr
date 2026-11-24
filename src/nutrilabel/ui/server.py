@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+MAX_PIXELS = 80_000_000  # a small PNG can expand to gigabytes of pixels: refuse before decoding
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
 
 _LOCK = threading.Lock()  # OCR models are not guaranteed to be thread-safe
@@ -32,7 +33,7 @@ def page_html(preloaded: dict | None = None) -> str:
     """The single-page UI. ``preloaded`` renders a static snapshot (used for docs)."""
     html = resources.files("nutrilabel.ui").joinpath("index.html").read_text(encoding="utf-8")
     if preloaded is not None:
-        payload = json.dumps(preloaded, ensure_ascii=False).replace("</", "<\\/")
+        payload = json.dumps(preloaded, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
         html = html.replace("<!--PRELOADED-->", f"<script>window.__PRELOADED__ = {payload};</script>")
     return html
 
@@ -44,6 +45,13 @@ def analyse_image(data: bytes, engine: str, name: str = "image") -> dict[str, An
     from nutrilabel.pipeline import NutritionReader
 
     try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as probe:  # reads the header only
+            w, h = probe.size
+        if w * h > MAX_PIXELS:
+            return {"name": name, "error": f"image too large ({w}x{h} px, max "
+                                           f"{MAX_PIXELS // 1_000_000} megapixels)"}
         image = load_image(data)
     except Exception as e:  # noqa: BLE001 - unreadable file
         return {"name": name, "error": f"cannot open image: {e}"}
