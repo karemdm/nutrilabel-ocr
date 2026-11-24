@@ -46,6 +46,21 @@ _EDGE_PUNCT = "()[]{}:;,*'\"|-–—=_!?"
 _OCR_DIGIT_FIX = str.maketrans({"O": "0", "o": "0", "D": "0", "l": "1", "I": "1", "S": "5"})
 
 
+_OCR_DIGIT_RX = re.compile(r"^[<>≤≥~]?[OoDlIS\d.,]{1,6}(?=(?i:\s*(?:mg|g|kj|kcal)?)\.?$)")
+
+
+def _fix_digits(m: re.Match[str]) -> str:
+    """Apply the O->0, l->1... fixes, but never turn ordinary words ("Sol", "log") into numbers.
+
+    A token without a real digit is only repaired when it is made of capital "O"s (zeros).
+    """
+    token = m.group(0)
+    body = token.lstrip("<>≤≥~")
+    if not any(c.isdigit() for c in body) and not set(body) <= {"O"}:
+        return token
+    return token.translate(_OCR_DIGIT_FIX)
+
+
 @dataclass(frozen=True)
 class ParsedValue:
     """A number with its canonical unit (or ``None``) and qualifier (``<``, ``>``, ``~`` or empty)."""
@@ -103,11 +118,7 @@ def parse_value(text: str) -> ParsedValue | None:
     m = _VALUE_RX.match(t)
     if m is None:
         # Try common OCR digit confusions, but only for short "number+unit" shapes.
-        fixed = re.sub(
-            r"^[<>≤≥~]?[OoDlIS\d.,]{1,6}(?=\s*(?:mg|g|kj|kcal)?\.?$)",
-            lambda mm: mm.group(0).translate(_OCR_DIGIT_FIX),
-            raw,
-        ).lower()
+        fixed = _OCR_DIGIT_RX.sub(_fix_digits, raw).lower()
         m = _VALUE_RX.match(fixed)
         if m is None:
             return None

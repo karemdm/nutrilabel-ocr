@@ -355,7 +355,10 @@ class NutritionExtractor:
                     nxt = atoms[i + 1]
                     unit = parse_unit(nxt.text)
                     if unit and nxt.bbox.x0 - a.bbox.x1 < 1.5 * max(h, a.bbox.height):
-                        pv = ParsedValue(pv.value, unit, pv.qualifier)
+                        # Re-parse with the unit so that "1.873" + "kJ" reads as 1873 kJ.
+                        joined = parse_value(f"{a.text} {nxt.text}")
+                        pv = (joined if joined is not None and joined.unit == unit
+                              else ParsedValue(pv.value, unit, pv.qualifier))
                         box = box.union(nxt.bbox)
                         raw = f"{raw} {nxt.text}"
                         conf = min(conf, nxt.confidence)

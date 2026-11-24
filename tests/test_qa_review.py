@@ -1,0 +1,46 @@
+"""Regression tests from the QA review (synthetic words and boxes only, no OCR engine)."""
+
+from __future__ import annotations
+
+from nutrilabel import NutritionExtractor
+from nutrilabel.extraction.parsing import parse_value
+from nutrilabel.types import BBox, OCRResult, Word
+
+CHAR_W, LINE_H = 12, 20
+
+
+def words(*rows):
+    out = []
+    for y, cells in rows:
+        for x, text in cells:
+            out.append(Word(text, BBox(x, y, x + CHAR_W * len(text), y + LINE_H)))
+    return out
+
+
+def extract(ws):
+    return NutritionExtractor().extract(OCRResult(ws, engine="test")).as_simple_dict()
+
+
+# ------------------------------------------------------------------ parsing
+def test_ocr_digit_fix_is_case_insensitive_for_the_unit():
+    v = parse_value("1O3kJ")
+    assert v is not None and (v.value, v.unit) == (103.0, "kJ")
+
+
+def test_ordinary_words_are_not_read_as_numbers():
+    for word in ("Sol", "log", "og", "Dos", "SOS"):
+        assert parse_value(word) is None, word
+    assert parse_value("Og").value == 0.0
+    assert parse_value("O").value == 0.0
+
+
+def test_thousands_dot_survives_a_separate_unit_word():
+    ws = words(
+        (0, [(0, "per"), (60, "100g")]),
+        (40, [(0, "Energy"), (200, "1.873"), (260, "kJ"), (330, "448"), (380, "kcal")]),
+        (80, [(0, "Fat"), (200, "25"), (230, "g")]),
+        (120, [(0, "Protein"), (200, "6.4"), (250, "g")]),
+    )
+    got = extract(ws)
+    assert got["energy_kj_100g"] == 1873
+    assert got["energy_kcal_100g"] == 448
