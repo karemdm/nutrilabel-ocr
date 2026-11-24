@@ -11,8 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ultralytics` engine: the Ultralytics OCR solution (YOLO26 text detector + PP-OCRv6 recogniser), with detector size selectable as `ultralytics:n|s|m|l|x`, a new `ultralytics` extra and tests. Benchmark on the full test split (199 photos), `ultralytics:s`: F1 0.753, precision 0.786, recall 0.723, median OCR time 119.0 s per image (RapidOCR: F1 0.738, precision 0.866, recall 0.643, 5.7 s). On the 10 worst images as first recorded, `ultralytics:x` raised the mean F1 from 0.041 to 0.104 (0.341 to 0.404 once the column fix below is applied to both). `engine="auto"` keeps RapidOCR ahead of it: `ultralytics` is optional, AGPL-3.0 and much slower.
 
+### Changed
+
+- Benchmark re-scored from cached OCR after the QA fixes (no OCR re-run): F1 reference 0.848 (unchanged), `ultralytics:s` 0.753 to 0.770, `rapidocr` 0.738 to 0.742, `docTR` 0.713 to 0.730, `easyocr` 0.547 to 0.549; perfect labels 21.6 to 22.1 %, 18.6 to 19.1 %, 19.1 to 20.1 %, 6.0 to 6.0 %. Hard-image mean (10 worst of `ultralytics:s`, current extractor): 0.341 to 0.441 for `s`, 0.404 to 0.506 for `x`. Metric definitions and gold normalisation changed, see docs/benchmark.md ("Metric definitions changed").
+- Gold normalisation: energy annotations with a thousands dot and no unit (2.757 -> 2757), leading-dot decimals glued to words or dots, four decimals.
+
 ### Fixed
 
+- Parsing: lowercase `og` / `Og` and `llg` (OCR for 0 g, 11 g) and lone `D`, `O`, `o` (zeros) are still repaired; only words and lone `I`, `l`, `S` are no longer read as numbers. "Traces" as a whole word is not a value (only "tr").
+- Column basis: a quantity before a unit noun ("1/2 cup", "2 slices") is a serving cue.
+- Energy cells printed as a bare number with a thousands dot (`1.458`) read as 1458.
 - CLI: a failure while drawing or saving an annotated PNG is logged and the run continues with the next image (exit status 1 at the end) instead of aborting the folder.
 - Removed the unused `HEADER_PCT` pattern.
 - Parsing: "tr" / "trace(s)" (and a few translations) are read as 0 with qualifier `<`; values with four decimals such as `<0,0001` are read and keep their qualifier; ranges like `0.5-1` still give no value (documented).

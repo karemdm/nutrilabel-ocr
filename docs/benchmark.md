@@ -51,6 +51,26 @@ All definitions are as implemented in `evaluation/metrics.py`.
 - **Held-out test split.** The extractor was developed on the train split, but the column-basis fix described under "Hard-image comparison" was prompted by errors on test images, so the test split is no longer strictly unseen. Compare engines with each other on it; do not read the absolute numbers as a clean generalisation estimate.
 - **OCR value recall has two versions.** `ocr_value_recall` (kept for comparison with older runs) is lenient: any number equal to the gold value anywhere in the OCR text counts, so small values such as `0` or `1` are found almost always. `ocr_value_recall_strict` (`value_in_text`) counts a gold value only when the number appears with a compatible unit (`390 mg` for 0.39 g; `kJ` for `energy_kj`, `kcal` for `energy_kcal`) or, without a unit, with the nutrient's name in the 60 characters before it in the OCR text. Both are in `summary.json`; the results table shows both. Summaries written before this change only have the lenient one.
 
+## Metric definitions changed (re-scored with the QA changes)
+
+The numbers in `summary.json`, `benchmark_results.md` and the README were re-scored from the cached OCR after these changes; nothing was re-run through an OCR engine. Compare them with figures from older versions of this document only with this in mind:
+
+- **Perfect-label rate:** documents with no gold field and no prediction are no longer perfect; they are left out of the denominator and counted in `empty_documents` (0 in the recorded runs, so the figures did not move because of this).
+- **OCR value recall:** the lenient definition is unchanged (`ocr_value_recall`); `ocr_value_recall_strict` is new (gold number with a compatible unit or right after the nutrient name). On the test split the strict figure is 2 to 8 points lower (reference 95.0 %, `ultralytics:s` 93.8 %, `rapidocr` 83.8 %, `docTR` 75.9 %, `easyocr` 45.4 %).
+- **Gold normalisation:** (1) unit-less sodium above 100 is no longer repaired to grams (none of the 199 test annotations was affected); (2) energy annotations printed with a thousands dot and no unit (`2.757`, `1.767`, `1.458` for kJ or kcal) are read as 2757, 1767 and 1458 (idx 34, 133, 194; before, an engine reading the right value was scored wrong); (3) numbers glued to a word or to leader dots (`Energy.3048`, `.....1707 kJ`) are no longer read as `0.3048` and `0.1707` (idx 26, 101); (4) up to four decimals are read, so `0,0725 g` is 0.0725 and no longer 0.072 (idx 99).
+
+Effect on the scores, per cause (documents whose result changed between the previous and the current version):
+
+| Cause | Documents | Judgement |
+|---|---|---|
+| OCR digit fix no longer turns words and lone `I`, `l`, `S` into numbers (a lone `I` separator was read as the value 1) | about 25 docTR and `ultralytics:s` documents (e.g. idx 20, 23, 50, 61, 127, 137, 178, 182, 194) | correct: the real values are read instead; most of the F1 gain of docTR (0.713 to 0.730) and `ultralytics:s` (0.753 to 0.770) |
+| Number and unit as two words keep the thousands dot (`1.767` + `kJ`), bare energy cells with a thousands dot | idx 34, 133, 194, 121 | correct once the gold has the same normalisation (see above); with the old gold they counted as errors |
+| Unit nouns (`bar`, `slice`, `cup`, ...) count as serving cues only after `per` or a quantity | rapidocr idx 21, easyocr idx 14 | correct on idx 21 (the label is per 100 g); a first version required "per" or "1" and broke "Per 1/2 cup" (easyocr 14), fixed |
+| Lowercase `og`/`Og` and `llg` still read as 0 g and 11 g; lone `D`, `O`, `o` still read as 0 | rapidocr 2, 22, 32, 38, 44, 78; docTR 22 | a first version dropped these and lost F1 on several documents (regression, fixed); the Danish word "og" can still be read as 0 g, as before |
+| Four decimals | rapidocr idx 80 (`0.0529`, g read as 9, repaired to 0.052) | correct |
+| `tr` is 0 with qualifier `<` | no document changes | whole words ("traces") are not read: a first version read "Traces eventuelles de lait" in allergen sentences as a value and broke idx 65 and 89 (regression, fixed) |
+| Still worse | docTR idx 21 (-0.48: an ingredient block read as a table, the removed stray `I` values had made the first reading look better by accident); easyocr idx 42 (-0.01: `84O0kJ` from the "reference intake" footnote is now parsed, it was ignored because of the case-sensitive unit match) | not rule errors; the OCR text there is not a nutrition table |
+
 ## The `gcv` reference run
 
 The `gcv` entry (`REFERENCE` in `run.py`) does not run any OCR. It feeds the dataset's own Google Cloud Vision tokens and boxes (`words_from_dataset`) to the extractor. Because the annotators labelled those tokens, OCR errors are almost absent, so this row measures the extractor and the annotation scheme in isolation: it is the ceiling the extractor reaches with near-perfect OCR, not the performance of a commercial service. Engine rows are expected to be below it. It has no latency (`null` in `summary.json`).
@@ -130,20 +150,20 @@ Results (test split, the 10 lowest-scoring images of `ultralytics:s` at the time
 | 48 | 0.000 | 0.000 | 1.000 | 1.000 | 107.1 | 65.7 |
 | 51 | 0.000 | 0.000 | 1.000 | 1.000 | 127.6 | 112.1 |
 | 53 | 0.000 | 0.000 | 1.000 | 1.000 | 68.9 | 55.5 |
-| 61 | 0.000 | 0.000 | 0.000 | 0.000 | 1115.9 | 987.4 |
+| 61 | 0.000 | 0.000 | 0.875 | 0.875 | 1115.9 | 987.4 |
 | 173 | 0.000 | 0.111 | 0.000 | 0.111 | 142.8 | 125.2 |
 | 184 | 0.000 | 0.125 | 0.000 | 0.125 | 125.1 | 176.0 |
 | 120 | 0.057 | 0.057 | 0.057 | 0.057 | 507.6 | 617.6 |
-| 124 | 0.105 | 0.333 | 0.105 | 0.333 | 344.5 | 290.2 |
-| 21 | 0.118 | 0.286 | 0.118 | 0.286 | 249.7 | 208.2 |
+| 124 | 0.105 | 0.333 | 0.235 | 0.500 | 344.5 | 290.2 |
+| 21 | 0.118 | 0.286 | 0.118 | 0.267 | 249.7 | 208.2 |
 | 99 | 0.125 | 0.125 | 0.125 | 0.125 | 88.4 | 76.2 |
-| **mean** | **0.041** | **0.104** | **0.341** | **0.404** | 287.8 | 271.4 |
+| **mean** | **0.041** | **0.104** | **0.441** | **0.506** | 287.8 | 271.4 |
 
 Reading:
 
-- The larger `x` detector raised the F1 of 4 of the 10 images (idx 173, 184, 124 and 21), left the other 6 unchanged, and lowered none. The mean F1 went from 0.041 to 0.104 in the recorded run; with the corrected extractor the same 10 images average 0.341 for `s` and 0.404 for `x`.
-- In the recorded run four images (idx 48, 51, 53 and 61) stayed at 0 with both detectors. For idx 48, 51 and 53 the cached OCR text contained the nutrition values, and the predictions carried the right numbers under the wrong basis (gold per 100 g for idx 48 and 53, per serving for idx 51). This was an extraction problem, not a detector one: idx 48 had a header "Por 100 g (1 Porción)" over a single column, idx 53 a stacked header "Per 100ml" over "Serving*", and idx 51 a line "Serv. Size/Porción/Portion (100g)" whose 100 g was read as a column header. The extractor now handles these cases (see `docs/architecture.md`), and idx 48, 51 and 53 score 1.000 with both detectors. Idx 61 is a very large photo (2236x4160 px, 836 words read) with the table lost among the other text on the pack; the extractor produced only a few low-quality values. These are readings of the cached OCR and predictions, not a controlled ablation. After the fix the lowest-10 selection of `ultralytics:s` is different (idx 61, 173, 184, 120, 124, 21, 99, 43, 29 and 27); idx 43, 29 and 27 have no `ultralytics:x` OCR cached, so `compare_hard` was not re-run and the recorded JSON is unchanged.
-- This is a sample of 10 images chosen as the worst cases of the base engine, so it is not comparable to the full-split F1 (0.753): the base engine is biased low on it by construction, and a mean over 10 images is a noisy estimate. OCR time per image is also noisy here (idx 61 alone took about 1000 s with both detectors); these figures are not a speed comparison of the two sizes.
+- The larger `x` detector raised the F1 of 4 of the 10 images (idx 173, 184, 124 and 21), left the other 6 unchanged, and lowered none. The mean F1 went from 0.041 to 0.104 in the recorded run; with the current extractor the same 10 images average 0.441 for `s` and 0.506 for `x` (x is still better on the same 4 images and worse on none).
+- In the recorded run four images (idx 48, 51, 53 and 61) stayed at 0 with both detectors. For idx 48, 51 and 53 the cached OCR text contained the nutrition values, and the predictions carried the right numbers under the wrong basis (gold per 100 g for idx 48 and 53, per serving for idx 51). This was an extraction problem, not a detector one: idx 48 had a header "Por 100 g (1 Porción)" over a single column, idx 53 a stacked header "Per 100ml" over "Serving*", and idx 51 a line "Serv. Size/Porción/Portion (100g)" whose 100 g was read as a column header. The extractor now handles these cases (see `docs/architecture.md`), and idx 48, 51 and 53 score 1.000 with both detectors. Idx 61 is a very large photo (2236x4160 px, 836 words read) with the table lost among the other text on the pack; the extractor produced only a few low-quality values, until the OCR digit fix stopped reading stray "I" separator tokens as the number 1, after which it scores 0.875 with both detectors. These are readings of the cached OCR and predictions, not a controlled ablation. After the fix the lowest-10 selection of `ultralytics:s` is different (idx 61, 173, 184, 120, 124, 21, 99, 43, 29 and 27); idx 43, 29 and 27 have no `ultralytics:x` OCR cached, so `compare_hard` was not re-run and the recorded JSON is unchanged.
+- This is a sample of 10 images chosen as the worst cases of the base engine, so it is not comparable to the full-split F1 (0.770): the base engine is biased low on it by construction, and a mean over 10 images is a noisy estimate. OCR time per image is also noisy here (idx 61 alone took about 1000 s with both detectors); these figures are not a speed comparison of the two sizes.
 
 ## Outputs
 

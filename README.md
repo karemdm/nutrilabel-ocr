@@ -351,36 +351,36 @@ curved packs, glare, many languages.
 **Metric.** For each image, every predicted field (`fat_100g`, `energy_kcal_serving`, ...)
 is compared with the annotation (1 % tolerance, mg/g normalised). A wrong value counts as
 a false positive *and* a false negative. We report field-level precision, recall and F1,
-the share of labels read perfectly, how many annotated numbers the OCR saw at all, and
-OCR latency.
+the share of labels read perfectly, how many annotated numbers the OCR saw at all (a lenient and a
+strict version, see [docs/benchmark.md](docs/benchmark.md)), and OCR latency.
 
 ### Results (test split)
 
-| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR s/img |
-|---|---:|---:|---:|---:|---:|---:|
-| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.848** | 0.901 | 0.800 | 43.7 % | 98.0 % | - |
-| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.753** | 0.786 | 0.723 | 21.6 % | 95.8 % | 119.0 |
-| `rapidocr` (ONNX, CPU) | **0.738** | 0.866 | 0.643 | 18.6 % | 88.3 % | 5.7 |
-| `doctr` | 0.713 | 0.824 | 0.628 | 19.1 % | 80.6 % | 4.1 |
-| `easyocr` | 0.547 | 0.682 | 0.457 | 6.0 % | 52.3 % | 8.6 |
-| `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | |
-| `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | |
+| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR value recall (strict) | OCR s/img |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.848** | 0.901 | 0.801 | 43.7 % | 98.0 % | 95.0 % | - |
+| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.770** | 0.806 | 0.738 | 22.1 % | 95.8 % | 93.8 % | 119.0 |
+| `rapidocr` (ONNX, CPU) | **0.742** | 0.869 | 0.646 | 19.1 % | 88.3 % | 83.8 % | 5.7 |
+| `doctr` | 0.730 | 0.847 | 0.642 | 20.1 % | 80.6 % | 75.9 % | 4.1 |
+| `easyocr` | 0.549 | 0.684 | 0.459 | 6.0 % | 52.5 % | 45.4 % | 8.6 |
+| `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | | |
+| `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | | |
 
 \* The reference row feeds the dataset's own OCR tokens to the extractor, so it measures
 the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated values are
-recovered, with ~89 % precision, on real photos, without any training. The extractor was
+recovered, with ~90 % precision, on real photos, without any training. The extractor was
 tuned on the train split; the later column-basis fix was prompted by errors found on test-split
 photos (see the hard-image comparison below), so the test numbers are no longer a strictly
 held-out measurement. The open-source rows were run
 on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
-`ultralytics:s` has the highest F1 (0.753) thanks to recall: it reads 95.8 % of the annotated
-numbers and recovers more fields (recall 0.723 against 0.643). `rapidocr` is more precise
-(0.866 against 0.786) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
-remains the practical default; the F1 gap between the two is 0.015 on 199 images and was not
+`ultralytics:s` has the highest F1 (0.770) thanks to recall: it reads 95.8 % of the annotated
+numbers and recovers more fields (recall 0.738 against 0.646). `rapidocr` is more precise
+(0.869 against 0.806) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
+remains the practical default; the F1 gap between the two is 0.028 on 199 images and was not
 tested for significance. On the 10 worst images of `ultralytics:s` as recorded before a column-assignment
 fix (the extractor read the right numbers under the wrong basis on three of them, which the fix
 repairs for both detectors), the larger `ultralytics:x` detector raised the F1 of 4 of the 10 and, after
-the fix, the mean from 0.341 to 0.404
+the fix, the mean from 0.441 to 0.506
 ([details](docs/benchmark.md#hard-image-comparison)). Other engines can be added by running the benchmark on your machine (it downloads
 650 MB of images and the engines' models), which also updates
 [docs/benchmark_results.md](docs/benchmark_results.md) and the charts below.
