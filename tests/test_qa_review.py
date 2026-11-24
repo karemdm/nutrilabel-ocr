@@ -383,3 +383,28 @@ def test_unitless_sodium_over_100_is_not_repaired_but_grams_are():
     assert check(res).nutrients["sodium_100g"].value == 450 and not res.warnings
     res = ExtractionResult(nutrients={"sodium_100g": NutrientValue("sodium_100g", 450, "g", "450 g")})
     assert check(res).nutrients["sodium_100g"].value == 45
+
+
+def test_cli_annotation_failure_is_logged_and_the_folder_run_continues(tmp_path, monkeypatch, capsys):
+    from PIL import Image
+
+    import nutrilabel.imaging.viz as viz
+    import nutrilabel.pipeline as pipeline
+    from nutrilabel.cli import main
+
+    for n in ("a", "b"):
+        Image.new("RGB", (500, 500), "white").save(tmp_path / f"{n}.png")
+    monkeypatch.setattr(pipeline, "get_engine", lambda name, **kw: ScriptedEngine({(500, 500): TABLE}))
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(viz, "draw_result", boom)
+    code = main(["read", str(tmp_path), "--out-dir", str(tmp_path / "out"), "--csv",
+                 str(tmp_path / "r.csv"), "-q"])
+    err = capsys.readouterr().err
+    assert len(calls) == 2 and err.count("cannot write") == 2
+    assert code == 1
+    assert (tmp_path / "r.csv").read_text(encoding="utf-8").count("\n") >= 3  # header + both rows

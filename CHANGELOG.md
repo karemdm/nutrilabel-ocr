@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CLI: a failure while drawing or saving an annotated PNG is logged and the run continues with the next image (exit status 1 at the end) instead of aborting the folder.
+- Removed the unused `HEADER_PCT` pattern.
 - Parsing: "tr" / "trace(s)" (and a few translations) are read as 0 with qualifier `<`; values with four decimals such as `<0,0001` are read and keep their qualifier; ranges like `0.5-1` still give no value (documented).
 - Sanity checks: a unit-less sodium value above 100 is no longer "repaired" to grams (it is most likely mg); this also applies to the benchmark gold values.
 - Metrics: new `ocr_value_recall_strict` (gold number found with a compatible unit or right after the nutrient's name); the lenient `ocr_value_recall` is kept for comparison.

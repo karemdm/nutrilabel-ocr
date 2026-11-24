@@ -194,7 +194,7 @@ label.jpg  (engine: rapidocr, OCR 0.41s)
 With `--json` and several images, one JSON object is printed per image, one after another (not a single array).
 An unknown or not-installed `--engine` is an invalid option (exit `2`).
 
-Exit status: `0` when every image gave at least one value, `1` when an image failed or had no values, `2` when no image was found or the options are invalid.
+Exit status: `0` when every image gave at least one value, `1` when an image failed (reading, or writing its annotated PNG; the run continues with the next image) or had no values, `2` when no image was found or the options are invalid.
 
 ### Web interface
 

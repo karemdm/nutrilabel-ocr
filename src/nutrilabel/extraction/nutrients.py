@@ -237,12 +237,6 @@ HEADER_SERVING = re.compile(
 SERVING_SIZE_LINE = re.compile(
     r"\bserv\w*\.?\s*siz|\b(?:tamano|tamanho|taille|portionsgrosse|dimensione)\b"
 )
-# "% of reference intake / daily value" columns, which are not reported.
-HEADER_PCT = re.compile(
-    r"%|\b(?:ar|ri|gda|dv|vd|vq|vnr|nrv|ajr|cdr|ir|rda|vrn|ddr|rm|ri\*+|ar\*+)\b|"
-    r"\breference intake|\bapports? de reference|\breferenzmenge|\bassunzioni di riferimento|"
-    r"\bingestas? de referencia|\bdaily value|\bvaleur quotidienne"
-)
 # Markers of US/Canada-style "Nutrition Facts" panels (values are per serving).
 USDA_MARKERS = re.compile(
     r"nutrition facts|amount per serving|daily value|valeur quotidienne|% dv|servings? per"
