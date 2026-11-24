@@ -56,3 +56,13 @@ def test_less_than_values_in_markdown_are_not_stripped_as_tags():
     html = "<table><tr><td>Salt</td><td>&lt;0.01 g</td></tr><tr><td>b</td><td><b>1</b></td></tr></table>"
     toks = [w.text for w in text_to_words(html)]
     assert "<0.01" in toks and "1" in toks
+
+
+# ------------------------------------------------------------------ CLI
+def test_cli_unknown_or_missing_engine_exits_2_without_traceback(tmp_path, capsys):
+    from nutrilabel.cli import main
+
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+    assert main(["read", str(img), "--engine", "no-such-engine"]) == 2
+    assert "Unknown engine" in capsys.readouterr().err

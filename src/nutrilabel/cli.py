@@ -73,12 +73,19 @@ def _cmd_read(args: argparse.Namespace) -> int:
         print("error: --annotate saves one image; use --out-dir for several inputs",
               file=sys.stderr)
         return 2
-    reader = NutritionReader(
-        engine=args.engine,
-        languages=args.lang.split(",") if args.lang else None,
-        max_side=args.max_side,
-        auto_rotate=not args.no_rotate,
-    )
+    from nutrilabel.engines import EngineNotAvailable
+
+    langs = [x.strip() for x in args.lang.split(",") if x.strip()] if args.lang else None
+    try:
+        reader = NutritionReader(
+            engine=args.engine,
+            languages=langs,
+            max_side=args.max_side,
+            auto_rotate=not args.no_rotate,
+        )
+    except (EngineNotAvailable, ValueError) as e:  # unknown or not installed engine: invalid options
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     out_dir = Path(args.out_dir) if args.out_dir else None
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
