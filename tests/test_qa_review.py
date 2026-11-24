@@ -212,3 +212,116 @@ def test_adapters_accept_numpy_arrays_for_scores_and_texts():
         scores = np.array([0.9])
 
     assert [w.text for w in rapidocr_to_words(Out())] == ["Fat"]
+
+
+# ------------------------------------------------------------------ extractor geometry
+def test_rotated_frames_round_trip_boxes_exactly():
+    from nutrilabel.extraction.extractor import _rotate_box_back, _rotate_words
+
+    ws = words((0, [(0, "Fat"), (300, "25g")]), (40, [(0, "Salt"), (300, "0.4g")]))
+    for rot in (90, 270):
+        rotated = _rotate_words(ws, rot)
+        # the extent used to map back is the one of the *rotated-from* words, as in extract()
+        back = [_rotate_box_back(r.bbox, rot, ws) for r in rotated]
+        assert [b.as_list() for b in back] == [w.bbox.as_list() for w in ws], rot
+
+
+def test_boxes_of_sideways_photo_are_reported_in_the_original_frame():
+    upright = words(
+        (40, [(300, "per"), (345, "100g")]),
+        (80, [(0, "Fat"), (300, "25"), (330, "g")]),
+        (120, [(0, "Protein"), (300, "6.4"), (350, "g")]),
+        (160, [(0, "Salt"), (300, "0.45"), (360, "g")]),
+    )
+    w_max = max(w.bbox.x1 for w in upright)
+    rotated = [Word(w.text, BBox(w_max - w.bbox.y1, w.bbox.x0, w_max - w.bbox.y0, w.bbox.x1))
+               for w in upright]
+    res = NutritionExtractor().extract(OCRResult(rotated, engine="test"))
+    fat = res.nutrients["fat_100g"].bbox
+    atoms = [w for w in rotated if w.text in ("25", "g") and abs(w.bbox.x0 - (w_max - 100)) < 30]
+    assert atoms, "test setup"
+    union = atoms[0].bbox.union(atoms[1].bbox)
+    assert fat.as_list() == union.as_list()
+
+
+# ------------------------------------------------------------------ layout helpers
+def test_split_words_interpolates_boxes_and_splits_glued_values():
+    from nutrilabel.extraction.layout import split_words
+
+    atoms = split_words([Word("449kcal562kJ", BBox(0, 0, 130, 10)),
+                         Word("Energia:1840", BBox(0, 20, 120, 30)),
+                         Word("1873 kJ / 449 kcal", BBox(0, 40, 180, 50))])
+    assert [a.text for a in atoms] == [
+        "449kcal", "562kJ", "Energia", "1840", "1873", "kJ", "449", "kcal"]
+    first = atoms[0]
+    assert first.bbox.x0 == 0 and first.bbox.x1 == pytest.approx(130 * 7 / 12)
+    assert all(a.bbox.y0 in (0, 20, 40) for a in atoms)
+
+
+def test_group_lines_orders_reading_order_and_separates_close_rows():
+    from nutrilabel.extraction.layout import group_lines
+
+    ws = [Word("b", BBox(100, 2, 120, 22)), Word("a", BBox(0, 0, 20, 20)),
+          Word("d", BBox(100, 32, 120, 52)), Word("c", BBox(0, 30, 20, 50))]
+    lines = group_lines(ws)
+    assert [[a.text for a in ln.atoms] for ln in lines] == [["a", "b"], ["c", "d"]]
+
+
+# ------------------------------------------------------------------ sanity checks
+def _res(**vals):
+    from nutrilabel.types import ExtractionResult, NutrientValue
+
+    return ExtractionResult(nutrients={
+        k: NutrientValue(k, v, "g", f"{v:g}") for k, v in vals.items()})
+
+
+def test_validation_report_only_mode_does_not_change_values():
+    from nutrilabel.extraction.validation import check
+
+    res = check(_res(fat_100g=12.5, saturated_fat_100g=95.0), repair=False)
+    assert res.nutrients["saturated_fat_100g"].value == 95.0
+    assert any("greater than" in w for w in res.warnings)
+
+
+def test_validation_over_100_g_is_repaired_and_serving_basis_is_not_capped():
+    from nutrilabel.extraction.validation import check
+
+    res = check(_res(proteins_100g=640.0, proteins_serving=190.0))
+    assert res.nutrients["proteins_100g"].value == 64.0
+    assert res.nutrients["proteins_serving"].value == 190.0
+
+
+def test_validation_ignores_milligram_values():
+    from nutrilabel.extraction.validation import check
+    from nutrilabel.types import ExtractionResult, NutrientValue
+
+    res = ExtractionResult(nutrients={
+        "sodium_100g": NutrientValue("sodium_100g", 450, "mg", "450 mg")})
+    assert check(res).warnings == []
+
+
+# ------------------------------------------------------------------ metrics
+def test_gold_from_bio_handles_stray_i_tags_and_duplicates():
+    from nutrilabel.evaluation import gold_from_bio
+
+    tokens = ["3", ",", "5", "g", "9", "g", "12", "g"]
+    labels = ["I-FAT_100G", "I-FAT_100G", "I-FAT_100G", "I-FAT_100G", "O", "B-FAT_100G",
+              "B-SUGARS_100G", "I-SUGARS_100G"]
+    gold = gold_from_bio(tokens, labels)
+    assert gold["fat_100g"].value == 3.5 and gold["fat_100g"].unit == "g"  # first span wins
+    assert "sugars_100g" in gold
+
+
+def test_unit_normalisation_in_scoring_and_recall_counts():
+    from nutrilabel.evaluation import GoldField, Report, score_document, values_match
+
+    assert values_match("sodium_100g", 450, "mg", GoldField("sodium_100g", 0.45, "g", "0.45g"))
+    assert not values_match("fat_100g", 3.0, "g", GoldField("fat_100g", 3.5, "g", "3.5g"))
+    gold = {"fat_100g": GoldField("fat_100g", 3.5, "g", "3.5g")}
+    rep = Report()
+    rep.add(score_document({"fat_100g": (3.5, "g")}, gold))
+    rep.add(score_document({}, gold))
+    rep.add_value_recall("Fat 3,5 g", gold)
+    d = rep.to_dict()
+    assert (d["tp"], d["fp"], d["fn"]) == (1, 0, 1)
+    assert d["perfect_document_rate"] == 0.5 and d["ocr_value_recall"] == 1.0
