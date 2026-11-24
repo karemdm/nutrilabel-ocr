@@ -64,3 +64,11 @@ def test_old_cache_files_without_metadata_are_accepted_with_one_warning(tmp_path
     assert _ocr_cached("counting", e, s, tmp_path, 1600).words[0].text == "Old"
     assert e.runs == 0
     assert capsys.readouterr().err.count("without metadata") == 1
+
+
+def test_report_table_mentions_empty_documents():
+    from benchmark.report import _table
+
+    row = {"engine": "x", "f1": 0.5, "precision": 0.5, "recall": 0.5, "perfect_document_rate": 0.1,
+           "ocr_value_recall": 0.5, "documents": 10, "empty_documents": 2}
+    assert "not counted as perfect" in _table({"x": row})

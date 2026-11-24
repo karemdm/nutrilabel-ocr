@@ -84,3 +84,16 @@ def test_regression_on_real_annotated_labels():
     assert report.documents == 40
     assert report.overall.f1 >= 0.80, report.to_dict()
     assert report.overall.precision >= 0.85, report.to_dict()
+
+
+def test_empty_documents_are_not_perfect_and_are_counted_separately():
+    r = Report()
+    gold = gold_from_bio(["3g"], ["B-FAT_100G"])
+    r.add(score_document({"fat_100g": (3.0, "g")}, gold))
+    r.add(score_document({}, {}))
+    r.add(score_document({}, {}))
+    d = r.to_dict()
+    assert d["documents"] == 3 and d["empty_documents"] == 2
+    assert d["perfect_document_rate"] == 1.0  # 1 perfect of the 1 scorable document
+    r.add(score_document({"fat_100g": (9.0, "g")}, {}))  # invented field on an empty gold: wrong
+    assert r.to_dict()["perfect_document_rate"] == 0.5

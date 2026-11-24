@@ -144,8 +144,14 @@ class DocScore:
     fn: list[str] = field(default_factory=list)  # gold key missed or wrong value
 
     @property
+    def empty(self) -> bool:
+        """No gold fields and no predictions: nothing to score."""
+        return not (self.tp or self.fp or self.fn)
+
+    @property
     def perfect(self) -> bool:
-        return not self.fp and not self.fn
+        """Every gold field read and nothing invented (an empty document is not perfect)."""
+        return not self.empty and not self.fp and not self.fn
 
 
 def score_document(pred: ExtractionResult | dict[str, tuple[float, str | None]],
@@ -173,12 +179,14 @@ class Report:
     per_nutrient: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     documents: int = 0
     perfect_documents: int = 0
+    empty_documents: int = 0  # no gold and no prediction: left out of the perfect-label rate
     value_recall_hits: int = 0
     value_recall_total: int = 0
 
     def add(self, s: DocScore) -> None:
         self.documents += 1
         self.perfect_documents += int(s.perfect)
+        self.empty_documents += int(s.empty)
         self.overall.tp += len(s.tp)
         self.overall.fp += len(s.fp)
         self.overall.fn += len(s.fn)
@@ -202,6 +210,7 @@ class Report:
         return self.value_recall_hits / self.value_recall_total if self.value_recall_total else 0.0
 
     def to_dict(self) -> dict:
+        scored = self.documents - self.empty_documents
         return {
             "documents": self.documents,
             "precision": round(self.overall.precision, 4),
@@ -210,9 +219,8 @@ class Report:
             "tp": self.overall.tp,
             "fp": self.overall.fp,
             "fn": self.overall.fn,
-            "perfect_document_rate": round(self.perfect_documents / self.documents, 4)
-            if self.documents
-            else 0.0,
+            "perfect_document_rate": round(self.perfect_documents / scored, 4) if scored else 0.0,
+            "empty_documents": self.empty_documents,
             "ocr_value_recall": round(self.value_recall, 4),
             "per_nutrient_f1": {
                 k: round(c.f1, 4) for k, c in sorted(self.per_nutrient.items())

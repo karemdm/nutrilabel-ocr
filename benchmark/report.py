@@ -64,11 +64,17 @@ def _table(summaries: dict) -> str:
             f"{s['precision']:.3f} | {s['recall']:.3f} | {s['perfect_document_rate']:.1%} | "
             f"{s['ocr_value_recall']:.1%} | {lat if lat is not None else '-'} |"
         )
+    empty = {r["engine"]: r.get("empty_documents", 0) for r in rows if r.get("empty_documents")}
     counts = sorted({r["documents"] for r in rows})
     n = f"{counts[-1]} images ({counts[0]} in the row with fewer)" if len(counts) > 1 else (
         f"{counts[0]} images" if counts else "0 images")
     split = rows[0].get("split", "test") if rows else "test"
     lines.append("")
+    if empty:
+        lines.append("*Documents with no gold field and no prediction are not counted as perfect and "
+                     "are left out of the perfect-label rate: "
+                     + ", ".join(f"{e} {c}" for e, c in sorted(empty.items())) + ".*")
+        lines.append("")
     lines.append(f"*{n}, `{split}` split. \\*The reference row uses the dataset's own "
                  "Google Cloud Vision tokens, so it measures the extractor with near-perfect OCR.*")
     return "\n".join(lines)
