@@ -4,9 +4,9 @@ import json
 from types import SimpleNamespace
 
 import numpy as np
+from benchmark.run import _ocr_cached
 from PIL import Image
 
-from benchmark.run import _ocr_cached
 from nutrilabel.engines.base import OCREngine
 from nutrilabel.types import BBox, Word
 
