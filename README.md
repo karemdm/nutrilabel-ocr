@@ -191,6 +191,9 @@ label.jpg  (engine: rapidocr, OCR 0.41s)
 | `--max-side N` | Longest image side sent to the OCR (default 1600 px) |
 | `--no-rotate` | Disable the retry with the photo rotated by 90/270/180 degrees |
 
+With `--json` and several images, one JSON object is printed per image, one after another (not a single array).
+An unknown or not-installed `--engine` is an invalid option (exit `2`).
+
 Exit status: `0` when every image gave at least one value, `1` when an image failed or had no values, `2` when no image was found or the options are invalid.
 
 ### Web interface
@@ -209,7 +212,11 @@ Options: `-e/--engine` (preselected engine), `--host` (default `127.0.0.1`), `--
 - **Export CSV / JSON** downloads the results of every processed image.
 
 The server uses only the Python standard library (no web framework), runs locally
-and binds to `127.0.0.1` by default.
+and binds to `127.0.0.1` by default. It serves one page and two endpoints, accepts uploads up
+to 30 MB (and at most 80 megapixels per image), refuses cross-origin uploads, and, while bound
+to a loopback address, refuses requests whose `Host` header is not `localhost`, `127.0.0.1` or
+`[::1]` (DNS rebinding). It has no authentication: do not expose it with `--host 0.0.0.0` on an
+untrusted network.
 
 ### Python API
 
@@ -246,12 +253,14 @@ NutritionExtractor().extract(text_to_words("| Fat | 3.2 g |\n| Salt | 0.1 g |"))
 
 ```bash
 docker build -t nutrilabel .
-docker run --rm -p 7860:7860 nutrilabel                          # web interface on :7860
+docker run --rm -p 127.0.0.1:7860:7860 nutrilabel                # web interface on :7860
 docker run --rm -v "$PWD:/data" nutrilabel \
     nutrilabel read /data/photos --csv /data/results.csv          # CLI on a folder
 ```
 
-The image ships Tesseract (7 languages) and RapidOCR.
+The image ships Tesseract (7 languages) and RapidOCR. Inside the container the server binds
+to `0.0.0.0` (it has to, to be reachable), and the interface has no login: publish the port on
+`127.0.0.1` as above, not as a bare `-p 7860:7860`, unless the network is trusted.
 
 ## OCR engines
 
@@ -305,18 +314,21 @@ Only free, open-weight models are wired in; no paid API is called. More in
 
 ```mermaid
 flowchart LR
-    A[Photo] --> B[Preprocess<br/>EXIF, resize]
+    A[Photo] --> B["Preprocess<br/>EXIF rotation, resize to max_side"]
     B --> C{OCR engine}
     C -->|words + boxes| D[Words]
-    C -->|markdown / HTML| T[Grid layout<br/>text_to_words] --> D
-    D --> E[Atoms and lines]
-    E --> F[Anchors<br/>nutrient names, 16 languages]
-    E --> G[Value candidates<br/>4,5 g / 1873 kJ / &lt;0.5 g]
-    F --> H[Row matching<br/>skew, shift, kJ/kcal stacks]
+    C -->|markdown / HTML| T["Grid layout<br/>text_to_words"] --> D
+    D --> E["Atoms and lines<br/>sideways text: rotated frame"]
+    E --> F["Anchors<br/>nutrient names, 16 languages"]
+    E --> G["Value candidates<br/>4,5 g / 1873 kJ / &lt;0.5 g"]
+    F --> H["Row matching<br/>skew, shift, kJ/kcal stacks"]
     G --> H
-    H --> I[Column basis<br/>per 100 g / per serving / % RI]
-    I --> J[Sanity checks<br/>repair lost decimals]
-    J --> K[ExtractionResult<br/>JSON / CSV]
+    H -->|3+ names on one row| X["Transposed table<br/>swap x/y, match again"]
+    H --> I["Column basis<br/>per 100 g / per serving / % RI"]
+    X --> I
+    I --> J["Sanity checks<br/>repair lost decimals"]
+    J --> K["ExtractionResult<br/>JSON / CSV"]
+    K -->|fewer than min_fields| R["Retry the photo rotated<br/>90 / 270 / 180 degrees"] --> C
 ```
 
 1. **Words to atoms and lines.** Line-level boxes (PaddleOCR, RapidOCR, EasyOCR...) are split into word atoms with interpolated boxes, then grouped into text lines.
@@ -357,7 +369,9 @@ OCR latency.
 \* The reference row feeds the dataset's own OCR tokens to the extractor, so it measures
 the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated values are
 recovered, with ~89 % precision, on real photos, without any training. The extractor was
-tuned on the train split only; the test split was held out. The open-source rows were run
+tuned on the train split; the later column-basis fix was prompted by errors found on test-split
+photos (see the hard-image comparison below), so the test numbers are no longer a strictly
+held-out measurement. The open-source rows were run
 on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
 `ultralytics:s` has the highest F1 (0.753) thanks to recall: it reads 95.8 % of the annotated
 numbers and recovers more fields (recall 0.723 against 0.643). `rapidocr` is more precise

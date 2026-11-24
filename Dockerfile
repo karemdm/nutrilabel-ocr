@@ -3,8 +3,9 @@
 # Build:
 #   docker build -t nutrilabel .
 #
-# Run the web interface (then open http://localhost:7860):
-#   docker run --rm -p 7860:7860 nutrilabel
+# Run the web interface (then open http://localhost:7860). The server inside the container
+# binds to 0.0.0.0 and has no login, so publish the port on the loopback interface only:
+#   docker run --rm -p 127.0.0.1:7860:7860 nutrilabel
 #
 # Use the CLI on a local photo or folder (arguments override the default CMD):
 #   docker run --rm -v $PWD:/data nutrilabel nutrilabel read /data/photos --csv /data/results.csv

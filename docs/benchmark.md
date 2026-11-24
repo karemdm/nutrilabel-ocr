@@ -43,6 +43,14 @@ All definitions are as implemented in `evaluation/metrics.py`.
 - **OCR value recall** (`add_value_recall`). An OCR-only metric: for every gold field, is its numeric value present anywhere in the OCR text as a number (regex `\d{1,5}([.,]\d{1,3})?`, comma read as decimal point, `Og` read as `0g`, tolerance 1e-6)? It does not check position or label, so it estimates how much the OCR stage could at best deliver to the extractor.
 - **Latency** (`evaluate_engine`). OCR time per image (`OCRResult.elapsed_s`, which is the time spent in `engine.read`): median, and p90 as the value at index `int(0.9 * (n - 1))` of the sorted list. Cached results keep the stored time. Also recorded: `wall_time_s` for the whole run and `errors` (images where an exception occurred; they score as all gold fields missed).
 
+## What the benchmark does not do
+
+- **No pipeline-level rotation retry.** `evaluate_engine` runs `engine.read` once on the prepared image and gives the words to `NutritionExtractor`; the extractor's own sideways-text handling applies, but `NutritionReader`'s retry on the photo rotated by 90/270/180 degrees does not. Scores are therefore a slight underestimate of what the Python API or CLI gives on sideways photos.
+- **Cache key.** A cached OCR file is keyed only by engine folder and `idx`; the split, `--max-side` and the engine's own options are not part of the key. Use a separate `--out` directory when changing the split (`train` and `test` both count `idx` from 0), `--max-side` or engine options (`ultralytics:s` and `ultralytics:x` already use different folders), or delete the cache folder.
+- **Documents that failed** (`errors`) count all their gold fields as missed but are left out of the OCR value recall, which makes that figure slightly optimistic when `errors` is above 0 (it is 0 in the recorded runs).
+- **Held-out test split.** The extractor was developed on the train split, but the column-basis fix described under "Hard-image comparison" was prompted by errors on test images, so the test split is no longer strictly unseen. Compare engines with each other on it; do not read the absolute numbers as a clean generalisation estimate.
+- **OCR value recall is lenient.** Any number equal to the gold value anywhere in the OCR text counts, so small values such as `0` or `1` are found almost always.
+
 ## The `gcv` reference run
 
 The `gcv` entry (`REFERENCE` in `run.py`) does not run any OCR. It feeds the dataset's own Google Cloud Vision tokens and boxes (`words_from_dataset`) to the extractor. Because the annotators labelled those tokens, OCR errors are almost absent, so this row measures the extractor and the annotation scheme in isolation: it is the ceiling the extractor reaches with near-perfect OCR, not the performance of a commercial service. Engine rows are expected to be below it. It has no latency (`null` in `summary.json`).
@@ -113,7 +121,7 @@ python -m benchmark.compare_hard --base ultralytics:s --candidate ultralytics:x 
 
 The base engine must already have a `predictions.jsonl` from `benchmark.run`. Per-document F1 is computed from that file's stored TP/FP/FN key lists (the definition above, applied to one document); the N lowest are selected, ties by idx, and documents without gold fields are skipped. The candidate runs through the same OCR cache, extractor and scoring as `run.py`, so its OCR is cached under `benchmark/results/ocr/<candidate>/` and reusable. Output: `benchmark/results/compare_<base>_vs_<candidate>.json` (per-document F1, precision, recall and OCR seconds for both engines, plus means) and a Markdown table on stdout. Options: `--n`, `--split`, `--max-side`, `--out`.
 
-The results are a sample of N images chosen as the base engine's worst, so they are not comparable to the full-split numbers (the base engine is biased low on this sample by construction).
+The results are a sample of N images chosen as the base engine's worst, so they are not comparable to the full-split numbers (the base engine is biased low on this sample by construction, and picking the worst documents of one engine favours any other engine through regression to the mean: part of the gain of the candidate is selection effect, not detector quality).
 
 Results (test split, the 10 lowest-scoring images of `ultralytics:s` at the time of the recorded run, `benchmark/results/compare_ultralytics-s_vs_ultralytics-x.json`; the "after fix" columns re-score the same 10 images from the cached OCR with the current extractor, no OCR was run again):
 
@@ -156,7 +164,7 @@ Source: `benchmark/results/summary.json`, `test` split. The full table (every en
 
 Engines without a row there have not been run yet: run `python -m benchmark.run --engines <name>` with the engine installed, then `python -m benchmark.report`. The reference row measures the extractor with the dataset's own OCR tokens (see above), so do not read it as the accuracy of any OCR engine.
 
-`summary.json` records 198 documents for the reference run and 199 for the engine runs, while the dataset lists 199 test images; the files are reported as written.
+`summary.json` records 199 documents for every row (the whole test split).
 
 ![F1 per nutrient](assets/per_nutrient_f1.png)
 

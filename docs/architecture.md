@@ -6,21 +6,31 @@
 
 ```mermaid
 flowchart TD
-    A[Image] --> B[Preprocess<br/>imaging.preprocess.prepare]
-    B --> C[OCR engine<br/>engines.*.read]
-    C --> D[Words: text + bbox + confidence]
-    D --> E[Split into atoms, group lines<br/>layout.split_words / group_lines]
-    E --> F[Anchors<br/>multilingual lexicon, ignored rows]
-    E --> G[Value candidates<br/>parsing, OCR-slip repairs]
-    F --> H[Row matching<br/>row band, skew slope, right limit,<br/>energy band, second pass with shift]
-    G --> H
-    H --> I[Columns and basis<br/>100 g / serving, US Nutrition Facts,<br/>% RI columns, running text]
-    I --> J[Orientation<br/>rotated 90/270 frames,<br/>transposed tables]
-    J --> K[Sanity checks<br/>validation.check]
+    A[Image] --> B["Preprocess<br/>imaging.preprocess.prepare<br/>EXIF, RGB, resize to max_side"]
+    B --> C["OCR engine<br/>engines.*.read"]
+    C -->|word / line boxes| D["Words: text + bbox + confidence"]
+    C -->|markdown / HTML text| M["Synthetic grid<br/>markup.text_to_words"] --> D
+    D --> O{"extract(): candidate rotations<br/>0 / 90 / 270 chosen by the share of tall boxes"}
+    subgraph W ["_extract_words, once per candidate rotation"]
+        direction TD
+        E["Split into atoms, group lines<br/>layout.split_words / group_lines"] --> F["Anchors<br/>multilingual lexicon, ignored rows"]
+        E --> G["Value candidates<br/>parsing, OCR-slip repairs"]
+        F --> H["Row matching<br/>row band, skew slope, right limit,<br/>energy band, second pass with shift"]
+        G --> H
+        H --> I["Columns and basis<br/>100 g / serving, US Nutrition Facts,<br/>% RI columns, running text"]
+        I --> X{"3+ anchors on one line?"}
+        X -->|yes| Y["Transposed re-run (swap x/y)<br/>kept if it finds 2+ more nutrients"]
+        X -->|no| Z[Result]
+        Y --> Z
+    end
+    O --> E
+    Z --> P["Keep the richest rotation<br/>boxes mapped back to the original frame"]
+    P --> K["Sanity checks<br/>validation.check"]
     K --> L[ExtractionResult]
+    L -->|"fewer than min_fields (NutritionReader)"| R["Re-read the photo rotated 90 / 270 / 180 degrees,<br/>keep the best reading"] --> C
 ```
 
-The high-level entry point is `NutritionReader` (`pipeline.py`); the extraction logic is `NutritionExtractor.extract` in `extraction/extractor.py`. The orientation step wraps the others: `extract` calls `_extract_words` once per candidate rotation and keeps the richest result.
+The high-level entry point is `NutritionReader` (`pipeline.py`); the extraction logic is `NutritionExtractor.extract` in `extraction/extractor.py`. The orientation step wraps the others: `extract` calls `_extract_words` once per candidate rotation and keeps the richest result. `NutritionReader` adds a second, coarser retry on top: when fewer than `min_fields` nutrients come out, it re-runs the OCR engine itself on the photo rotated by 90, 270 and 180 degrees (the diagram's last arrow).
 
 ## Preprocess and OCR
 
@@ -28,7 +38,7 @@ The high-level entry point is `NutritionReader` (`pipeline.py`); the extraction 
 
 The engine (see [engines.md](engines.md)) returns `Word(text, bbox, confidence)` objects. Engines differ in granularity: Tesseract, docTR and Ultralytics return words, others return whole text lines. The extractor does not care, because the next step normalises both.
 
-If fewer than `min_fields` (default 2) nutrients are found, `NutritionReader.read` re-runs OCR on the image rotated by 90, 270 and 180 degrees and keeps the best reading.
+If fewer than `min_fields` (default 2) nutrients are found, `NutritionReader.read` re-runs OCR on the image rotated by 90, 270 and 180 degrees and keeps the best reading; boxes are mapped back to the original frame, and `ocr.elapsed_s` is the total time of every engine pass, including discarded retries. The retry is skipped for text-only (VLM) engines. Numpy arrays passed to the reader are read as RGB, not OpenCV's BGR.
 
 ## Atoms and lines
 
@@ -44,7 +54,7 @@ Order matters: more specific patterns run first and consume their character span
 
 ## Value candidates
 
-`_find_values` parses every atom with `parsing.parse_value`, which handles decimal commas, thousands separators (`1.873 kJ`), qualifiers (`<0.5 g`, `less than`), unit aliases (`gr`, `mcg`, `kj`) and common OCR digit confusions (`Og` read as `0 g`, `O`, `l`, `I`, `S` inside a number). A bare unit atom directly to the right of a number is merged into it (`4,5` + `g`). Values in `%` or `ml` are dropped, and a bare `100` on a header line ("per 100 g") is dropped so it is not mistaken for a value.
+`_find_values` parses every atom with `parsing.parse_value`, which handles decimal commas, thousands separators (`1.873 kJ`), qualifiers (`<0.5 g`, `less than`), unit aliases (`gr`, `mcg`, `kj`) and common OCR digit confusions (`Og` read as `0 g`, `O`, `l`, `I`, `S` next to real digits, as in `1O3 kJ`; plain words such as `Sol` or `log` are never turned into numbers). A bare unit atom directly to the right of a number is merged into it (`4,5` + `g`); the number is parsed again together with the unit, so `1.873` + `kJ` is 1873 kJ, as when the two are glued. Values in `%` or `ml` are dropped, and a bare `100` on a header line ("per 100 g") is dropped so it is not mistaken for a value.
 
 `_repair_g_as_9` fixes the classic slip where `7,5 g` is read as `7,59`. It only applies to unit-less values that end in a 9 after two or more decimals, and only when either at least three values on the label carry an explicit `g`/`mg` unit that make up 60 % or more of the unit-bearing values, or the slip is systematic (at least three such suspects, 60 % or more of the unit-less decimals).
 
@@ -64,7 +74,7 @@ Values are grouped into x-intervals (`_columns`); a column must be supported by 
 
 `_column_bases` decides what each value column means, as one of `100g`, `serving`, `pct` or `skip`:
 
-- **Header cues.** Lines above the table are scanned for `HEADER_100G` (`100 g`, `100 ml`, a bare `100`) and `HEADER_SERVING` (`serving`, `portion`, `porzione`, `porcao`, `per bar` and so on). Each cue votes for the nearest column by x position, within a distance limit; each column keeps its nearest cue. Two columns never share a basis. Without cues the default is `100g`, then `serving`. A line that states the serving size ("Serving size: 30 g (100g)", `SERVING_SIZE_LINE`) contributes only its serving cues: its 100 g is the weight of the serving, not a column header. If there is a single value column and a header cell names both bases on the same or adjacent lines ("Per 100 g (1 serving)", "Per 100ml" over "Serving*"), the first basis named is the column's.
+- **Header cues.** Lines above the table are scanned for `HEADER_100G` (`100 g`, `100 ml`, a bare `100`) and `HEADER_SERVING` (`serving`, `portion`, `porzione`, `porcao`, `per bar`, `1 slice` and so on; unit nouns such as `bar` or `cup` count only after `per` or `1`, so a product name like "Choco Bar" is not a header). Each cue votes for the nearest column by x position, within a distance limit; each column keeps its nearest cue. Two columns never share a basis. Without cues the default is `100g`, then `serving`. A line that states the serving size ("Serving size: 30 g (100g)", `SERVING_SIZE_LINE`) contributes only its serving cues: its 100 g is the weight of the serving, not a column header. If there is a single value column and a header cell names both bases on the same or adjacent lines ("Per 100 g (1 serving)", "Per 100ml" over "Serving*"), the first basis named is the column's.
 - **US Nutrition Facts.** If `USDA_MARKERS` match ("Nutrition Facts", "Amount per serving", "% DV") and no 100 g cue exists, column 0 is `serving` and the remaining column is skipped (it would be per container).
 - **% RI columns.** A non-first column of unit-less small integers (at most 100) is flagged by `_looks_like_pct` and labelled `pct`, which is not reported. Values carrying `%` are already dropped in `_find_values`.
 - **Running text mode.** When matched values do not line up in columns (`_inline` is set if fewer than 70 % sit in their expected column rank), the label is treated as prose: the first value after each label gets one basis taken from the wording, the second the other basis.

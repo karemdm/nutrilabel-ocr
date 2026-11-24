@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parsing: words such as `Sol` or `log` were read as the numbers 501 and 10 g by the OCR digit fixes, and `1O3kJ` (capital J) was not repaired; letter-only tokens are now converted only when they are capital `O`s (zeros), and the unit match ignores case.
+- Parsing: a number and its unit printed as two words (`1.873` `kJ`) kept the thousands dot and became 1.873 kJ; it is now parsed together with the unit (1873 kJ).
+- Column basis: unit nouns (`bar`, `slice`, `cup`, ...) count as "per serving" cues only after `per` / `1`; a product name such as "Choco Bar" above a per-100 g table no longer turns it into a per-serving table.
+- Markdown/HTML input: `<0.5 g` cells were stripped as if they were HTML tags when a `>` followed on the same line.
+- CLI: an unknown or missing engine exits with status 2 and a one-line message instead of a traceback; `--lang "en, fr"` is accepted.
+- `NutritionReader`: `ocr.elapsed_s` now includes the time of discarded rotation retries.
+- Web interface: requests with a non-loopback `Host` header are refused while bound to a loopback address (DNS rebinding), images over 80 megapixels are refused before decoding, `<!--` is escaped in snapshot payloads.
+- Engines: adapters accept numpy arrays in PaddleOCR 3.x / RapidOCR outputs; a `NONE` answer wrapped in quotes or a code fence is recognised.
 - Column basis: a single value column under a header that names both bases ("Per 100 g (1 serving)", or "Per 100ml" stacked over "Serving*") now takes the first basis named instead of the nearest cue, and a "Serving size: ... (100g)" line no longer counts its 100 g as a column header (its serving wording still does). Re-scored from cached OCR on the 199-image test split: F1 `ultralytics:s` 0.742 to 0.753, `rapidocr` 0.730 to 0.738, `docTR` 0.701 to 0.713, `easyocr` 0.543 to 0.547, reference tokens 0.836 to 0.848. Images idx 48, 51 and 53 go from 0 to a perfect or near-perfect score; no image got worse.
 
 ## [0.1.0] - 2026-11-11
