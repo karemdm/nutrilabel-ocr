@@ -136,3 +136,52 @@ def test_elapsed_time_counts_discarded_rotation_retries():
     res = NutritionReader(engine=engine).read(np.zeros((500, 700, 3), dtype=np.uint8))
     assert len(engine.calls) == 4  # original, then 90, 270 and 180 degrees
     assert res.ocr.elapsed_s == 4.0
+
+
+# ------------------------------------------------------------------ web server hardening
+def _http(port, method, path, headers=None, body=b""):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        r = conn.getresponse()
+        return r.status, r.read()
+    finally:
+        conn.close()
+
+
+@pytest.fixture()
+def ui_server():
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from nutrilabel.ui.server import _Handler
+
+    handler = type("H", (_Handler,), {"loopback_only": True})
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield httpd.server_address[1]
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_server_refuses_foreign_host_header_dns_rebinding(ui_server):
+    assert _http(ui_server, "GET", "/", {"Host": f"127.0.0.1:{ui_server}"})[0] == 200
+    assert _http(ui_server, "GET", "/", {"Host": f"localhost:{ui_server}"})[0] == 200
+    assert _http(ui_server, "GET", "/", {"Host": f"evil.example:{ui_server}"})[0] == 403
+    status, _ = _http(ui_server, "POST", "/api/read", {"Host": "evil.example", "Origin": "http://evil.example"},
+                      b"x")
+    assert status == 403
+
+
+def test_server_refuses_cross_origin_uploads_and_oversized_bodies(ui_server):
+    host = {"Host": f"127.0.0.1:{ui_server}"}
+    status, _ = _http(ui_server, "POST", "/api/read", {**host, "Origin": "http://evil.example"}, b"x")
+    assert status == 403
+    status, _ = _http(ui_server, "POST", "/api/read", {**host, "Origin": "null"}, b"x")
+    assert status == 403
+    status, _ = _http(ui_server, "POST", "/api/read", {**host, "Content-Length": "0"})
+    assert status == 413
+    status, _ = _http(ui_server, "GET", "/../../etc/passwd", host)
+    assert status == 404
