@@ -351,3 +351,25 @@ def test_snapshot_payload_cannot_close_the_script_element():
     start = html.index("window.__PRELOADED__")
     block = html[start: html.index(";</script>", start)]
     assert "</" not in block and "<!--" not in block
+
+
+# ------------------------------------------------------------------ column basis
+def test_product_name_with_a_unit_noun_is_not_a_serving_header():
+    """"Choco Bar" printed above a per-100 g table must not turn the column into per-serving."""
+    table = [(40, [(300, "per"), (345, "100g")]),
+             (80, [(0, "Fat"), (300, "25"), (330, "g")]),
+             (120, [(0, "Protein"), (300, "6.4"), (350, "g")]),
+             (160, [(0, "Salt"), (300, "0.45"), (360, "g")])]
+    title = (0, [(280, "Choco"), (370, "Bar")])
+    for rows in ([title, *table], [title, *table[1:]]):
+        got = extract(words(*rows))
+        assert set(got) == {"fat_100g", "proteins_100g", "salt_100g"}, got
+
+
+def test_per_unit_noun_headers_still_mean_serving():
+    for header in ([(300, "per"), (345, "bar"), (400, "(40g)")],
+                   [(300, "Per"), (345, "1"), (365, "slice")],
+                   [(300, "pour"), (360, "1"), (380, "biscuit")]):
+        got = extract(words((40, header), (80, [(0, "Fat"), (300, "5"), (330, "g")]),
+                            (120, [(0, "Protein"), (300, "6.4"), (350, "g")])))
+        assert set(got) == {"fat_serving", "proteins_serving"}, (header, got)

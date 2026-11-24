@@ -229,7 +229,9 @@ SUPPORTED_KEYS: tuple[str, ...] = tuple(sorted(f"{n}_{b}" for n in NUTRIENT_NAME
 HEADER_100G = re.compile(r"100\s*(?:g|gr|grs|gramm?e?s?|ml|m1)\b|\b100\s*$|^100(?:g|ml)")
 HEADER_SERVING = re.compile(
     r"serving|portion|porcion|porzione|porce|portie|porcao|porcja|\bper\s+\w+\s*\(|"
-    r"\bpar\s+part|\bpro\s+portion|\bbar\b|\bbiscuit|\bslice|\bpiece|\bpack\b|\bcup\b"
+    r"\bpar\s+part|\bpro\s+portion|"
+    # unit nouns only count after "per" / "1": a product name such as "Choco Bar" is no header
+    r"\b(?:per|pour|par|por|pro|je|voor|1)\s+(?:1\s+)?(?:bar|biscuits?|slices?|pieces?|pack|cup)\b"
 )
 # "Serving size: 30 g (100g)": a statement about the serving, not a "per 100 g" column header.
 SERVING_SIZE_LINE = re.compile(
