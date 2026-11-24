@@ -77,3 +77,16 @@ def test_split_words_on_slash_and_glued_labels():
     atoms = split_words([Word("1873kJ/449kcal", BBox(0, 0, 140, 10)),
                          Word("Energía:1840", BBox(0, 20, 120, 30))])
     assert [a.text for a in atoms] == ["1873kJ", "449kcal", "Energía", "1840"]
+
+
+def test_trace_words_are_below_detection_zero():
+    for word in ("tr", "Tr.", "traces", "Spuren", "trazas"):
+        assert _pv(word) == (0.0, None, "<"), word
+
+
+def test_tiny_values_keep_their_qualifier_and_ranges_are_not_read():
+    assert _pv("<0,0001") == (0.0001, None, "<")
+    assert _pv("<0,0001 g") == (0.0001, "g", "<")
+    assert _pv("0.5-1") is None
+    assert _pv("0.5-1 g") is None
+    assert _pv("0.5 – 1 g") is None

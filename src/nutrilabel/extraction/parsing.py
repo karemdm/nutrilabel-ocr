@@ -34,9 +34,12 @@ _UNIT_RX = r"(?P<unit>kcal|kcai|kca|kj|kl|k\)|mg|mcg|µg|μg|ug|grs|gr|g|ml|cal|
 
 _VALUE_RX = re.compile(
     rf"^(?P<qual>[<>≤≥~]|less than|moins de|menos de|meno di)?\s*"
-    rf"(?P<num>\d{{1,5}}(?:[.,]\d{{1,3}})?|[.,]\d{{1,3}})\s*{_UNIT_RX}?\.?$"
+    rf"(?P<num>\d{{1,5}}(?:[.,]\d{{1,4}})?|[.,]\d{{1,4}})\s*{_UNIT_RX}?\.?$"
 )
 _UNIT_ONLY_RX = re.compile(rf"^{_UNIT_RX}\.?$")
+
+# "traces" printed instead of a number: read as "< 0" (below what is worth declaring).
+_TRACE_WORDS = frozenset({"tr", "trace", "traces", "traza", "trazas", "tracce", "spuren", "spoor"})
 
 # Characters stripped from the edges of a token before parsing.
 _EDGE_PUNCT = "()[]{}:;,*'\"|-–—=_!?"
@@ -115,6 +118,8 @@ def parse_value(text: str) -> ParsedValue | None:
     if not raw:
         return None
     t = raw.lower().replace(" ", " ")
+    if t.rstrip(".") in _TRACE_WORDS:
+        return ParsedValue(value=0.0, unit=None, qualifier="<")
     m = _VALUE_RX.match(t)
     if m is None:
         # Try common OCR digit confusions, but only for short "number+unit" shapes.
@@ -138,7 +143,7 @@ def first_number(text: str) -> ParsedValue | None:
     """Find the first ``number [unit]`` inside free text (used for ground-truth spans)."""
     t = text.replace("\n", " ")
     m = re.search(
-        r"([<>≤≥~]?)\s*(\d{1,5}(?:[.,]\d{1,3})?|[.,]\d{1,3}|[Oo](?=\s*m?g\b))\s*"
+        r"([<>≤≥~]?)\s*(\d{1,5}(?:[.,]\d{1,4})?|[.,]\d{1,4}|[Oo](?=\s*m?g\b))\s*"
         r"(kcal|kj|mg|mcg|µg|ug|g|ml|%)?",
         t,
         flags=re.IGNORECASE,
