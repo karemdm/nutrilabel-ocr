@@ -373,3 +373,13 @@ def test_per_unit_noun_headers_still_mean_serving():
         got = extract(words((40, header), (80, [(0, "Fat"), (300, "5"), (330, "g")]),
                             (120, [(0, "Protein"), (300, "6.4"), (350, "g")])))
         assert set(got) == {"fat_serving", "proteins_serving"}, (header, got)
+
+
+def test_unitless_sodium_over_100_is_not_repaired_but_grams_are():
+    from nutrilabel.extraction.validation import check
+    from nutrilabel.types import ExtractionResult, NutrientValue
+
+    res = ExtractionResult(nutrients={"sodium_100g": NutrientValue("sodium_100g", 450, None, "450")})
+    assert check(res).nutrients["sodium_100g"].value == 450 and not res.warnings
+    res = ExtractionResult(nutrients={"sodium_100g": NutrientValue("sodium_100g", 450, "g", "450 g")})
+    assert check(res).nutrients["sodium_100g"].value == 45

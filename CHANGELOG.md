@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sanity checks: a unit-less sodium value above 100 is no longer "repaired" to grams (it is most likely mg); this also applies to the benchmark gold values.
 - Metrics: new `ocr_value_recall_strict` (gold number found with a compatible unit or right after the nutrient's name); the lenient `ocr_value_recall` is kept for comparison.
 - Metrics: documents with empty gold and empty prediction are no longer counted as perfect; the perfect-label rate is over scorable documents and `empty_documents` is reported in `summary.json` and the results table.
 - Benchmark: cached OCR files now store the split, `--max-side` and engine options and are validated on read (a mismatch is a cache miss; old files without metadata are accepted with a one-time warning).

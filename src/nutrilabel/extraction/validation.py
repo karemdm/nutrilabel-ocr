@@ -3,7 +3,7 @@
 OCR often drops a decimal separator ("9,5 g" -> "95 g"). Nutrition tables obey
 simple rules that expose these slips:
 
-* no mass nutrient exceeds 100 g per 100 g;
+* no mass nutrient exceeds 100 g per 100 g (unit-less sodium is skipped: it is usually mg);
 * saturated fat <= fat, sugars <= carbohydrates;
 * kJ ~= 4.184 x kcal.
 
@@ -73,6 +73,8 @@ def check(result: ExtractionResult, repair: bool = True) -> ExtractionResult:
         if basis == "100g":
             for name in _MASS:
                 nv = n.get(f"{name}_100g")
+                if name == "sodium" and nv is not None and nv.unit is None:
+                    continue  # most likely mg with the unit lost: 450 is not "more than 100 g"
                 if nv is not None and nv.unit in (None, "g") and nv.value > 100:
                     if repair:
                         _repair(nv, lambda v: v <= 100, result, "more than 100 g per 100 g")

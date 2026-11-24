@@ -93,7 +93,7 @@ Two separate mechanisms handle geometry.
 
 `validation.check` (run when `validate=True`, the default) applies three rules:
 
-1. No mass nutrient exceeds 100 g per 100 g.
+1. No mass nutrient exceeds 100 g per 100 g (a unit-less sodium value is skipped: it is most likely mg whose unit was lost).
 2. Saturated fat is at most fat, and sugars at most carbohydrates (2 % plus 0.05 g tolerance).
 3. kJ and kcal agree within 8 % of the 4.184 ratio.
 
