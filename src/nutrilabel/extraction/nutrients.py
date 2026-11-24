@@ -230,8 +230,11 @@ HEADER_100G = re.compile(r"100\s*(?:g|gr|grs|gramm?e?s?|ml|m1)\b|\b100\s*$|^100(
 HEADER_SERVING = re.compile(
     r"serving|portion|porcion|porzione|porce|portie|porcao|porcja|\bper\s+\w+\s*\(|"
     r"\bpar\s+part|\bpro\s+portion|"
-    # unit nouns only count after "per" / "1": a product name such as "Choco Bar" is no header
-    r"\b(?:per|pour|par|por|pro|je|voor|1)\s+(?:1\s+)?(?:bar|biscuits?|slices?|pieces?|pack|cup)\b"
+    # unit nouns count after "per" or after a quantity ("1/2 cup", "2 slices"); a product name
+    # such as "Choco Bar" is no header
+    r"\b(?:per|pour|par|por|pro|je|voor)\s+(?:\d+(?:[/.,]\d+)?\s*)?"
+    r"(?:bars?|biscuits?|slices?|pieces?|packs?|cups?)\b|"
+    r"\b\d+(?:[/.,]\d+)?\s*(?:bars?|biscuits?|slices?|pieces?|cups?)\b"
 )
 # "Serving size: 30 g (100g)": a statement about the serving, not a "per 100 g" column header.
 SERVING_SIZE_LINE = re.compile(

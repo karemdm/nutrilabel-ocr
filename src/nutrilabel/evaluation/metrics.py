@@ -52,7 +52,8 @@ def gold_from_bio(tokens: list[str], labels: list[str]) -> dict[str, GoldField]:
         if key not in SUPPORTED_KEYS or key in gold:
             continue
         raw = "".join(toks).strip()
-        pv = first_number(raw)
+        hint = "kJ" if key.startswith("energy_kj") else "kcal" if key.startswith("energy_kcal") else None
+        pv = first_number(raw, unit_hint=hint)
         if pv is None:
             continue
         # The dataset's tokens come from Google Cloud Vision and keep its OCR slips,

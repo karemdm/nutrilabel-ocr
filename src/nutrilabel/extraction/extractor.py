@@ -126,6 +126,7 @@ def _swap(b: BBox) -> BBox:
     return BBox(b.y0, b.x0, b.y1, b.x1)
 
 
+_BARE_THOUSANDS = re.compile(r"\d[.,]\d{3}")
 _BARE_100 = re.compile(r"(?<![\d.,])100(?![\d.,%])")
 
 _HEADER_CONTEXT = re.compile(
@@ -604,9 +605,13 @@ class NutritionExtractor:
         best: dict[str, tuple[float, NutrientValue]] = {}
 
         def offer(key: str, v: Value, score: float) -> None:
+            value = v.parsed.value
+            if (key.startswith("energy") and v.parsed.unit is None and value < 20
+                    and _BARE_THOUSANDS.fullmatch(v.raw.strip())):
+                value *= 1000  # "1.458" without a unit in an energy cell: the dot is a thousands mark
             nv = NutrientValue(
                 key=key,
-                value=v.parsed.value,
+                value=value,
                 unit=v.parsed.unit,
                 raw=v.raw,
                 bbox=v.bbox,

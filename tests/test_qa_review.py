@@ -32,9 +32,11 @@ def test_ocr_digit_fix_is_case_insensitive_for_the_unit():
 
 
 def test_ordinary_words_are_not_read_as_numbers():
-    for word in ("Sol", "log", "og", "Dos", "SOS"):
+    for word in ("Sol", "Dos", "SOS", "sol"):
         assert parse_value(word) is None, word
-    assert parse_value("Og").value == 0.0
+    # OCR really reads 0 g as "og" / "Og" and 11 g as "llg": repaired when a unit follows
+    assert [(parse_value(w).value, parse_value(w).unit) for w in ("og", "Og", "llg")] == [
+        (0.0, "g"), (0.0, "g"), (11.0, "g")]
     assert parse_value("O").value == 0.0
 
 
@@ -408,3 +410,27 @@ def test_cli_annotation_failure_is_logged_and_the_folder_run_continues(tmp_path,
     assert len(calls) == 2 and err.count("cannot write") == 2
     assert code == 1
     assert (tmp_path / "r.csv").read_text(encoding="utf-8").count("\n") >= 3  # header + both rows
+
+
+def test_quantity_before_a_unit_noun_is_a_serving_cue():
+    for header in ([(300, "Per"), (345, "1/2"), (390, "cup"), (440, "(110g)")],
+                   [(300, "2"), (320, "slices")]):
+        got = extract(words((40, header), (80, [(0, "Fat"), (300, "5"), (330, "g")]),
+                            (120, [(0, "Protein"), (300, "6.4"), (350, "g")])))
+        assert set(got) == {"fat_serving", "proteins_serving"}, (header, got)
+
+
+def test_lone_zero_lookalikes_are_zeros_but_lone_i_and_l_are_not_numbers():
+    assert parse_value("D").value == 0.0 and parse_value("o").value == 0.0
+    assert parse_value("O").value == 0.0
+    assert parse_value("I") is None and parse_value("l") is None and parse_value("S") is None
+
+
+def test_bare_energy_with_thousands_dot_is_read_as_thousands():
+    ws = words(
+        (0, [(300, "per"), (345, "100g")]),
+        (40, [(0, "Energy"), (300, "1.458"), (400, "344kcal")]),
+        (80, [(0, "Fat"), (300, "2"), (330, "g")]),
+        (120, [(0, "Protein"), (300, "12"), (340, "g")]),
+    )
+    assert extract(ws)["energy_kj_100g"] == 1458
