@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from nutrilabel import NutritionExtractor
+import numpy as np
+import pytest
+
+from nutrilabel import NutritionExtractor, NutritionReader
+from nutrilabel.engines import OCREngine
 from nutrilabel.extraction.parsing import parse_value
 from nutrilabel.types import BBox, OCRResult, Word
 
@@ -66,3 +70,69 @@ def test_cli_unknown_or_missing_engine_exits_2_without_traceback(tmp_path, capsy
     img.write_bytes(b"x")
     assert main(["read", str(img), "--engine", "no-such-engine"]) == 2
     assert "Unknown engine" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------ pipeline geometry
+class ScriptedEngine(OCREngine):
+    """Stand-in for an OCR engine: returns scripted words per image shape, no OCR at all."""
+
+    name = "scripted"
+
+    def __init__(self, by_shape):
+        super().__init__()
+        self.by_shape = by_shape
+        self.calls = []
+
+    @classmethod
+    def _check_import(cls):
+        pass
+
+    def _run(self, image):  # pragma: no cover - read() is overridden
+        raise NotImplementedError
+
+    def read(self, image):
+        self.calls.append(image.shape[:2])
+        return OCRResult(list(self.by_shape.get(image.shape[:2], [])), engine=self.name,
+                         width=image.shape[1], height=image.shape[0], elapsed_s=1.0)
+
+
+TABLE = words(
+    (40, [(300, "per"), (345, "100g")]),
+    (80, [(0, "Fat"), (300, "3,5"), (340, "g")]),
+    (120, [(0, "Protein"), (300, "1,5"), (340, "g")]),
+    (160, [(0, "Salt"), (300, "0,5"), (340, "g")]),
+)
+# "3,5 g" spans x 300..352, y 80..100 in the frame where the table is upright
+FAT_VALUE = (300, 80, 340 + CHAR_W, 100)
+
+
+def test_boxes_are_reported_in_original_pixels_after_downscaling():
+    img = np.zeros((600, 800, 3), dtype=np.uint8)  # 800 x 600
+    scaled = [Word(w.text, w.bbox.scale(0.5, 0.5)) for w in TABLE]  # what a 400 px image shows
+    res = NutritionReader(engine=ScriptedEngine({(300, 400): scaled}), max_side=400).read(img)
+    b = res.nutrients["fat_100g"].bbox
+    assert (b.x0, b.y0, b.x1, b.y1) == pytest.approx(FAT_VALUE)
+    assert (res.ocr.width, res.ocr.height) == (800, 600)
+
+
+def test_rotation_retry_maps_boxes_back_to_the_original_frame_and_sums_time():
+    w, h = 800, 600
+    img = np.zeros((h, w, 3), dtype=np.uint8)
+    # readable only in the image rotated 90 degrees counter-clockwise (800 x 600 -> 600 x 800)
+    engine = ScriptedEngine({(800, 600): TABLE})
+    res = NutritionReader(engine=engine).read(img)
+    assert engine.calls == [(600, 800), (800, 600)]
+    assert res.as_simple_dict() == {"fat_100g": 3.5, "proteins_100g": 1.5, "salt_100g": 0.5}
+    assert "image rotated by 90 degrees" in res.warnings
+    assert res.ocr.elapsed_s == 2.0
+    # a point (x', y') of the rotated image is (w - y', x') in the original image
+    x0, y0, x1, y1 = FAT_VALUE
+    b = res.nutrients["fat_100g"].bbox
+    assert (b.x0, b.y0, b.x1, b.y1) == pytest.approx((w - y1, x0, w - y0, x1))
+
+
+def test_elapsed_time_counts_discarded_rotation_retries():
+    engine = ScriptedEngine({})
+    res = NutritionReader(engine=engine).read(np.zeros((500, 700, 3), dtype=np.uint8))
+    assert len(engine.calls) == 4  # original, then 90, 270 and 180 degrees
+    assert res.ocr.elapsed_s == 4.0
