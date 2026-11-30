@@ -150,7 +150,7 @@ Reading:
 | `docs/assets/f1_vs_latency.png` | `report` | F1 against median OCR time; drawn only if some engine has a latency |
 | `docs/assets/examples/*.jpg`, `docs/assets/real_examples.gif` (or the `--gallery-gif` name) | `report --gallery` | Annotated real examples |
 
-## Current results
+## Results
 
 Source: `benchmark/results/summary.json`, `test` split. The full table (every engine that has been run, with the latency column) is generated into [benchmark_results.md](benchmark_results.md) by `python -m benchmark.report`, and the per-nutrient chart is `assets/per_nutrient_f1.png`; this page does not repeat the numbers so they cannot drift apart.
 
