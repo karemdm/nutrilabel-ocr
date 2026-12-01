@@ -22,7 +22,7 @@ Classic engines return word or line boxes in image coordinates. They are the onl
 | `doctr` | `doctr` | docTR (Mindee): DBNet/FAST detector + CRNN/PARSeq recogniser, word-level output | not stated; check the project | `[torch]` extra; no GPU switch in the adapter |
 | `easyocr` | `easyocr` | EasyOCR: CRAFT detector + CRNN recogniser; all Latin languages share one model | not stated; check the project | `gpu=False` by default |
 | `tesseract` | `tesseract` | Tesseract 4/5 (LSTM) via `pytesseract` | not stated; check the project | Needs the Tesseract binary on `PATH` (availability check calls `get_tesseract_version()`); CPU |
-| `surya` | `surya` | Surya OCR (Datalab): transformer detector + recogniser, 90+ languages, line boxes; `surya-ocr` >= 0.14 predictor API and the older `run_ocr` API | Code GPL-3.0, weights under a modified OpenRAIL licence (free for research and personal use) | Not stated in code |
+| `surya` | `surya` | Surya OCR (Datalab): transformer detector + recogniser, 90+ languages, line boxes; supports both the `surya-ocr` >= 0.14 predictor API and the `run_ocr` API | Code GPL-3.0, weights under a modified OpenRAIL licence (free for research and personal use) | Not stated in code |
 | `ultralytics` | `ultralytics` | Ultralytics OCR solution: YOLO26 oriented-box text detector (`yolo26{n,s,m,l,x}-text.pt`) + PP-OCRv6 recogniser (`PP-OCRv6_medium_rec.onnx`, ONNX Runtime); word-level boxes | AGPL-3.0 (Ultralytics code and weights) | Needs `ultralytics>=8.4.215`, `onnxruntime` and Python >= 3.11; CPU or GPU (`device=`); weights download on first use |
 
 Constructor options (all engines also accept `languages`, default `("en", "fr", "de", "es", "it", "nl", "pt")`; adapters keep only what the library supports):
