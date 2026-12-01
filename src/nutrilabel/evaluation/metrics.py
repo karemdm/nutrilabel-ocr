@@ -52,7 +52,8 @@ def gold_from_bio(tokens: list[str], labels: list[str]) -> dict[str, GoldField]:
         if key not in SUPPORTED_KEYS or key in gold:
             continue
         raw = "".join(toks).strip()
-        pv = first_number(raw)
+        hint = "kJ" if key.startswith("energy_kj") else "kcal" if key.startswith("energy_kcal") else None
+        pv = first_number(raw, unit_hint=hint)
         if pv is None:
             continue
         # The dataset's tokens come from Google Cloud Vision and keep its OCR slips,
@@ -144,8 +145,14 @@ class DocScore:
     fn: list[str] = field(default_factory=list)  # gold key missed or wrong value
 
     @property
+    def empty(self) -> bool:
+        """No gold fields and no predictions: nothing to score."""
+        return not (self.tp or self.fp or self.fn)
+
+    @property
     def perfect(self) -> bool:
-        return not self.fp and not self.fn
+        """Every gold field read and nothing invented (an empty document is not perfect)."""
+        return not self.empty and not self.fp and not self.fn
 
 
 def score_document(pred: ExtractionResult | dict[str, tuple[float, str | None]],
@@ -173,12 +180,15 @@ class Report:
     per_nutrient: dict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
     documents: int = 0
     perfect_documents: int = 0
+    empty_documents: int = 0  # no gold and no prediction: left out of the perfect-label rate
     value_recall_hits: int = 0
     value_recall_total: int = 0
+    value_recall_strict_hits: int = 0
 
     def add(self, s: DocScore) -> None:
         self.documents += 1
         self.perfect_documents += int(s.perfect)
+        self.empty_documents += int(s.empty)
         self.overall.tp += len(s.tp)
         self.overall.fp += len(s.fp)
         self.overall.fn += len(s.fn)
@@ -196,12 +206,20 @@ class Report:
             self.value_recall_total += 1
             if any(math.isclose(g.value, x, rel_tol=1e-6, abs_tol=1e-6) for x in found):
                 self.value_recall_hits += 1
+            if value_in_text(ocr_text, g):
+                self.value_recall_strict_hits += 1
 
     @property
     def value_recall(self) -> float:
         return self.value_recall_hits / self.value_recall_total if self.value_recall_total else 0.0
 
+    @property
+    def value_recall_strict(self) -> float:
+        total = self.value_recall_total
+        return self.value_recall_strict_hits / total if total else 0.0
+
     def to_dict(self) -> dict:
+        scored = self.documents - self.empty_documents
         return {
             "documents": self.documents,
             "precision": round(self.overall.precision, 4),
@@ -210,10 +228,10 @@ class Report:
             "tp": self.overall.tp,
             "fp": self.overall.fp,
             "fn": self.overall.fn,
-            "perfect_document_rate": round(self.perfect_documents / self.documents, 4)
-            if self.documents
-            else 0.0,
+            "perfect_document_rate": round(self.perfect_documents / scored, 4) if scored else 0.0,
+            "empty_documents": self.empty_documents,
             "ocr_value_recall": round(self.value_recall, 4),
+            "ocr_value_recall_strict": round(self.value_recall_strict, 4),
             "per_nutrient_f1": {
                 k: round(c.f1, 4) for k, c in sorted(self.per_nutrient.items())
             },
@@ -232,3 +250,48 @@ def numbers_in_text(text: str) -> set[float]:
         except ValueError:
             pass
     return out
+
+
+_NUM_UNIT_RX = re.compile(
+    r"(?<![\d.,])(\d{1,5}(?:[.,]\d{1,3})?)\s*(kcal|kj|mg|mcg|µg|μg|ug|g)?(?![A-Za-z])",
+    re.IGNORECASE,
+)
+_LABEL_WINDOW = 60  # characters before a bare number in which its nutrient name must appear
+
+
+def value_in_text(text: str, gold: GoldField) -> bool:
+    """Strict OCR value recall: the gold number is in ``text`` with a compatible unit
+    (``390 mg`` for 0.39 g, ``1873 kJ`` for ``energy_kj``), or without a unit but with the
+    nutrient's name in the 60 characters before it. A lone ``3`` elsewhere does not count."""
+    from nutrilabel.extraction.nutrients import NUTRIENTS, normalize_text
+    from nutrilabel.extraction.parsing import _UNIT_ALIASES
+
+    name = gold.key.rsplit("_", 1)[0]
+    kind = _key_kind(gold.key)
+    energy = name.startswith("energy")
+    label_rx = next((n.pattern for n in NUTRIENTS if n.name == ("energy" if energy else name)), None)
+    text = text.replace("O g", "0 g").replace("Og", "0g")
+    for m in _NUM_UNIT_RX.finditer(text):
+        try:
+            num = float(m.group(1).replace(",", "."))
+        except ValueError:
+            continue
+        unit = _UNIT_ALIASES.get((m.group(2) or "").lower()) if m.group(2) else None
+        if unit is not None:
+            if energy:
+                if unit != ("kJ" if name == "energy_kj" else "kcal"):
+                    continue
+                ok = math.isclose(num, gold.value, rel_tol=1e-6, abs_tol=1e-6)
+            else:
+                if unit in ("kJ", "kcal"):
+                    continue
+                ok = math.isclose(to_base_unit(num, unit, kind)[0],
+                                  to_base_unit(gold.value, gold.unit, kind)[0],
+                                  rel_tol=1e-6, abs_tol=1e-9)
+            if ok:
+                return True
+        elif math.isclose(num, gold.value, rel_tol=1e-6, abs_tol=1e-6) and label_rx is not None:
+            window = normalize_text(text[max(0, m.start() - _LABEL_WINDOW): m.start()])
+            if label_rx.search(window):
+                return True
+    return False

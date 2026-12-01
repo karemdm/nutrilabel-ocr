@@ -15,7 +15,8 @@ ImageInput = Union[str, Path, bytes, Image.Image, np.ndarray]
 def load_image(image: ImageInput) -> Image.Image:
     """Load an image from a path, raw bytes, a PIL image or an array, as RGB.
 
-    EXIF orientation is applied, so phone photos come out the right way up.
+    EXIF orientation is applied, so phone photos come out the right way up. Arrays are read as
+    RGB ``uint8`` (convert OpenCV's BGR with ``image[:, :, ::-1]`` first).
     """
     if isinstance(image, Image.Image):
         img = image

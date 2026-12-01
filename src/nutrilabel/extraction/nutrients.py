@@ -229,13 +229,16 @@ SUPPORTED_KEYS: tuple[str, ...] = tuple(sorted(f"{n}_{b}" for n in NUTRIENT_NAME
 HEADER_100G = re.compile(r"100\s*(?:g|gr|grs|gramm?e?s?|ml|m1)\b|\b100\s*$|^100(?:g|ml)")
 HEADER_SERVING = re.compile(
     r"serving|portion|porcion|porzione|porce|portie|porcao|porcja|\bper\s+\w+\s*\(|"
-    r"\bpar\s+part|\bpro\s+portion|\bbar\b|\bbiscuit|\bslice|\bpiece|\bpack\b|\bcup\b"
+    r"\bpar\s+part|\bpro\s+portion|"
+    # unit nouns count after "per" or after a quantity ("1/2 cup", "2 slices"); a product name
+    # such as "Choco Bar" is no header
+    r"\b(?:per|pour|par|por|pro|je|voor)\s+(?:\d+(?:[/.,]\d+)?\s*)?"
+    r"(?:bars?|biscuits?|slices?|pieces?|packs?|cups?)\b|"
+    r"\b\d+(?:[/.,]\d+)?\s*(?:bars?|biscuits?|slices?|pieces?|cups?)\b"
 )
-# "% of reference intake / daily value" columns, which are not reported.
-HEADER_PCT = re.compile(
-    r"%|\b(?:ar|ri|gda|dv|vd|vq|vnr|nrv|ajr|cdr|ir|rda|vrn|ddr|rm|ri\*+|ar\*+)\b|"
-    r"\breference intake|\bapports? de reference|\breferenzmenge|\bassunzioni di riferimento|"
-    r"\bingestas? de referencia|\bdaily value|\bvaleur quotidienne"
+# "Serving size: 30 g (100g)": a statement about the serving, not a "per 100 g" column header.
+SERVING_SIZE_LINE = re.compile(
+    r"\bserv\w*\.?\s*siz|\b(?:tamano|tamanho|taille|portionsgrosse|dimensione)\b"
 )
 # Markers of US/Canada-style "Nutrition Facts" panels (values are per serving).
 USDA_MARKERS = re.compile(

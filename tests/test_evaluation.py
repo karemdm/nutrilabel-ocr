@@ -84,3 +84,36 @@ def test_regression_on_real_annotated_labels():
     assert report.documents == 40
     assert report.overall.f1 >= 0.80, report.to_dict()
     assert report.overall.precision >= 0.85, report.to_dict()
+
+
+def test_empty_documents_are_not_perfect_and_are_counted_separately():
+    r = Report()
+    gold = gold_from_bio(["3g"], ["B-FAT_100G"])
+    r.add(score_document({"fat_100g": (3.0, "g")}, gold))
+    r.add(score_document({}, {}))
+    r.add(score_document({}, {}))
+    d = r.to_dict()
+    assert d["documents"] == 3 and d["empty_documents"] == 2
+    assert d["perfect_document_rate"] == 1.0  # 1 perfect of the 1 scorable document
+    r.add(score_document({"fat_100g": (9.0, "g")}, {}))  # invented field on an empty gold: wrong
+    assert r.to_dict()["perfect_document_rate"] == 0.5
+
+
+def test_strict_value_recall_needs_unit_or_label():
+    from nutrilabel.evaluation import GoldField, Report
+    from nutrilabel.evaluation.metrics import value_in_text
+
+    g = GoldField("fat_100g", 3.0, "g", "3 g")
+    assert value_in_text("Fat 3 g", g)
+    assert value_in_text("Matieres grasses 3", g)  # no unit, label right before
+    assert value_in_text("lot 3000 mg", GoldField("salt_100g", 3.0, "g", "3g"))  # 3000 mg == 3 g
+    assert not value_in_text("Ref 3 Sugars 12 g", g)  # a lone 3 elsewhere
+    assert not value_in_text("Fat 3 kcal", g)  # incompatible unit
+    kj = GoldField("energy_kj_100g", 1873.0, "kJ", "1873 kJ")
+    assert value_in_text("1873 kJ / 449 kcal", kj)
+    assert not value_in_text("449 kcal 1873 g", kj)
+    r = Report()
+    r.add_value_recall("Fat 3 g and 3", {"fat_100g": g})
+    r.add_value_recall("only 3 here", {"fat_100g": g})
+    d = r.to_dict()
+    assert d["ocr_value_recall"] == 1.0 and d["ocr_value_recall_strict"] == 0.5

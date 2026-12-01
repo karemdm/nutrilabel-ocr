@@ -47,10 +47,46 @@ def _folder(engine_name: str) -> str:
     return engine_name.replace(":", "-")
 
 
-def _ocr_cached(engine_name: str, engine, sample: Sample, cache_dir: Path, max_side: int) -> OCRResult:
+_WARNED_NO_META = False
+
+
+def cache_meta(engine, split: str, max_side: int) -> dict:
+    """What a cached OCR file depends on besides engine folder and idx: split, max_side and
+    the engine's public simple-typed options (languages, psm, size, ...)."""
+    opts = getattr(engine, "_cache_options", None)
+    if opts is None:  # snapshot once: options that change while running (lazy loads) must not
+        opts = {k: v for k, v in vars(engine).items()
+                if not k.startswith("_")
+                and isinstance(v, (str, int, float, bool, type(None), tuple, list))}
+        engine._cache_options = opts
+    return json.loads(json.dumps({"split": split, "max_side": max_side, "engine_options": opts}))
+
+
+def _read_cache(path: Path, meta: dict) -> OCRResult | None:
+    """The cached result, or None (a cache miss) when its metadata differs from ``meta``.
+    Files written before metadata existed are accepted, with a one-time warning."""
+    global _WARNED_NO_META
+    data = json.loads(path.read_text(encoding="utf-8"))
+    stored = data.get("cache_meta")
+    if stored is None:
+        if not _WARNED_NO_META:
+            _WARNED_NO_META = True
+            print(f"warning: cached OCR files without metadata (e.g. {path}) are used as they are; "
+                  "split, max_side and engine options cannot be verified", file=sys.stderr)
+    elif stored != meta:
+        print(f"cache miss: {path} was made with {stored}, now {meta}", file=sys.stderr)
+        return None
+    return OCRResult.from_dict(data)
+
+
+def _ocr_cached(engine_name: str, engine, sample: Sample, cache_dir: Path, max_side: int,
+                split: str = "test") -> OCRResult:
     path = cache_dir / _folder(engine_name) / f"{sample.idx:05d}.json"
+    meta = cache_meta(engine, split, max_side)
     if path.exists():
-        return OCRResult.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        cached = _read_cache(path, meta)
+        if cached is not None:
+            return cached
     array, scale = prepare(sample.image, max_side=max_side)
     ocr = engine.read(array)
     # store boxes in original-image coordinates
@@ -63,11 +99,13 @@ def _ocr_cached(engine_name: str, engine, sample: Sample, cache_dir: Path, max_s
         elapsed_s=ocr.elapsed_s,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(ocr.to_dict(), ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps({**ocr.to_dict(), "cache_meta": meta}, ensure_ascii=False),
+                    encoding="utf-8")
     return ocr
 
 
-def evaluate_engine(name: str, samples: list[Sample], out: Path, max_side: int) -> dict:
+def evaluate_engine(name: str, samples: list[Sample], out: Path, max_side: int,
+                    split: str = "test") -> dict:
     """Score one engine (or the ``gcv`` reference) on the samples and return its summary dict."""
     extractor = NutritionExtractor()
     engine = None if name == REFERENCE else get_engine(name)
@@ -86,7 +124,7 @@ def evaluate_engine(name: str, samples: list[Sample], out: Path, max_side: int) 
                 if engine is None:
                     ocr = words_from_dataset(s.tokens, s.bboxes)
                 else:
-                    ocr = _ocr_cached(name, engine, s, out / "ocr", max_side)
+                    ocr = _ocr_cached(name, engine, s, out / "ocr", max_side, split)
                     latencies.append(ocr.elapsed_s)
                 result = extractor.extract(ocr)
                 score = score_document(result, gold)
@@ -148,7 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     summaries = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     for name in names:
         print(f"== {name}", file=sys.stderr)
-        summaries[name] = evaluate_engine(name, samples, out, args.max_side)
+        summaries[name] = evaluate_engine(name, samples, out, args.max_side,
+                                          "jsonl" if args.jsonl else args.split)
         summaries[name]["split"] = "jsonl" if args.jsonl else args.split
         summary_path.write_text(json.dumps(summaries, indent=2), encoding="utf-8")
         s = summaries[name]

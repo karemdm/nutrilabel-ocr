@@ -77,3 +77,29 @@ def test_split_words_on_slash_and_glued_labels():
     atoms = split_words([Word("1873kJ/449kcal", BBox(0, 0, 140, 10)),
                          Word("Energía:1840", BBox(0, 20, 120, 30))])
     assert [a.text for a in atoms] == ["1873kJ", "449kcal", "Energía", "1840"]
+
+
+def test_trace_words_are_below_detection_zero():
+    for word in ("tr", "Tr."):
+        assert _pv(word) == (0.0, None, "<"), word
+    # whole words start allergen sentences ("Traces eventuelles de lait"): never values
+    for word in ("traces", "Spuren", "trazas"):
+        assert _pv(word) is None, word
+
+
+def test_tiny_values_keep_their_qualifier_and_ranges_are_not_read():
+    assert _pv("<0,0001") == (0.0001, None, "<")
+    assert _pv("<0,0001 g") == (0.0001, "g", "<")
+    assert _pv("0.5-1") is None
+    assert _pv("0.5-1 g") is None
+    assert _pv("0.5 – 1 g") is None
+
+
+def test_first_number_for_gold_spans():
+    assert first_number("2.757", unit_hint="kJ").value == 2757.0
+    assert first_number("1.767", unit_hint="kJ").value == 1767.0
+    assert first_number("2.757").value == 2.757
+    assert first_number("Energy.3048 kJ").value == 3048.0
+    assert first_number("energético:.....1707 kJ/").value == 1707.0
+    assert first_number(".82 g").value == 0.82
+    assert first_number("0,0725 g").value == 0.0725

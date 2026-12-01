@@ -34,9 +34,15 @@ _UNIT_RX = r"(?P<unit>kcal|kcai|kca|kj|kl|k\)|mg|mcg|µg|μg|ug|grs|gr|g|ml|cal|
 
 _VALUE_RX = re.compile(
     rf"^(?P<qual>[<>≤≥~]|less than|moins de|menos de|meno di)?\s*"
-    rf"(?P<num>\d{{1,5}}(?:[.,]\d{{1,3}})?|[.,]\d{{1,3}})\s*{_UNIT_RX}?\.?$"
+    rf"(?P<num>\d{{1,5}}(?:[.,]\d{{1,4}})?|[.,]\d{{1,4}})\s*{_UNIT_RX}?\.?$"
 )
 _UNIT_ONLY_RX = re.compile(rf"^{_UNIT_RX}\.?$")
+
+# "tr" printed instead of a number: read as "< 0". Whole words ("traces") are NOT read: they
+# mostly start allergen sentences ("Traces eventuelles de lait") and would be taken as values.
+_TRACE_WORDS = frozenset({"tr"})
+
+
 
 # Characters stripped from the edges of a token before parsing.
 _EDGE_PUNCT = "()[]{}:;,*'\"|-–—=_!?"
@@ -44,6 +50,25 @@ _EDGE_PUNCT = "()[]{}:;,*'\"|-–—=_!?"
 # OCR confusions in a numeric context: "O" -> 0, "l"/"I" -> 1 ... only applied when the
 # token otherwise looks like "<digits><unit>".
 _OCR_DIGIT_FIX = str.maketrans({"O": "0", "o": "0", "D": "0", "l": "1", "I": "1", "S": "5"})
+
+
+_OCR_DIGIT_RX = re.compile(r"^[<>≤≥~]?[OoDlIS\d.,]{1,6}(?=(?i:\s*(?:mg|g|kj|kcal)?)\.?$)")
+
+
+def _fix_digits(m: re.Match[str]) -> str:
+    """Apply the O->0, l->1... fixes, but never turn ordinary words ("Sol", "Dos") into numbers.
+
+    A token with a real digit is always repaired. A token without one is repaired only when it
+    is made of the 0/1 look-alikes ``O o l I`` and is followed by a unit ("og" or "Og" for 0 g,
+    "llg" for 11 g), or is a lone "O", "o" or "D" (a zero in a table cell).
+    """
+    token = m.group(0)
+    body = token.lstrip("<>≤≥~")
+    if not any(c.isdigit() for c in body):
+        unit_follows = bool(m.string[m.end():].strip(" ."))
+        if not ((unit_follows and set(body) <= set("OolI")) or body in ("O", "o", "D")):
+            return token
+    return token.translate(_OCR_DIGIT_FIX)
 
 
 @dataclass(frozen=True)
@@ -100,14 +125,12 @@ def parse_value(text: str) -> ParsedValue | None:
     if not raw:
         return None
     t = raw.lower().replace(" ", " ")
+    if t.rstrip(".") in _TRACE_WORDS:
+        return ParsedValue(value=0.0, unit=None, qualifier="<")
     m = _VALUE_RX.match(t)
     if m is None:
         # Try common OCR digit confusions, but only for short "number+unit" shapes.
-        fixed = re.sub(
-            r"^[<>≤≥~]?[OoDlIS\d.,]{1,6}(?=\s*(?:mg|g|kj|kcal)?\.?$)",
-            lambda mm: mm.group(0).translate(_OCR_DIGIT_FIX),
-            raw,
-        ).lower()
+        fixed = _OCR_DIGIT_RX.sub(_fix_digits, raw).lower()
         m = _VALUE_RX.match(fixed)
         if m is None:
             return None
@@ -123,11 +146,17 @@ def parse_value(text: str) -> ParsedValue | None:
     return ParsedValue(value=value, unit=unit, qualifier=qual)
 
 
-def first_number(text: str) -> ParsedValue | None:
-    """Find the first ``number [unit]`` inside free text (used for ground-truth spans)."""
+def first_number(text: str, unit_hint: str | None = None) -> ParsedValue | None:
+    """Find the first ``number [unit]`` inside free text (used for ground-truth spans).
+
+    ``unit_hint`` (``"kJ"``/``"kcal"``) is the unit the caller knows the value has when the
+    text carries none, so that a bare ``2.757`` for an energy field reads as 2757.
+    A leading-dot decimal (``.82``) is only read when the dot is not glued to a word or
+    to other dots: ``Energy.3048`` and ``.....1707`` give 3048 and 1707, not 0.3048 and 0.1707.
+    """
     t = text.replace("\n", " ")
     m = re.search(
-        r"([<>≤≥~]?)\s*(\d{1,5}(?:[.,]\d{1,3})?|[.,]\d{1,3}|[Oo](?=\s*m?g\b))\s*"
+        r"([<>≤≥~]?)\s*(\d{1,5}(?:[.,]\d{1,4})?|(?<![\w.,])[.,]\d{1,4}|[Oo](?=\s*m?g\b))\s*"
         r"(kcal|kj|mg|mcg|µg|ug|g|ml|%)?",
         t,
         flags=re.IGNORECASE,
@@ -145,7 +174,7 @@ def first_number(text: str) -> ParsedValue | None:
         if mu:
             unit = _UNIT_ALIASES[mu.group(1)]
     try:
-        value = _to_float(num, unit)
+        value = _to_float(num, unit or unit_hint)
     except ValueError:
         return None
     qual = {"≤": "<", "≥": ">"}.get(m.group(1), m.group(1))

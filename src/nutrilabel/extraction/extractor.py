@@ -27,6 +27,7 @@ from nutrilabel.extraction.nutrients import (
     IGNORED,
     NOISE_LINE,
     NUTRIENTS,
+    SERVING_SIZE_LINE,
     USDA_MARKERS,
     normalize_text,
 )
@@ -125,6 +126,7 @@ def _swap(b: BBox) -> BBox:
     return BBox(b.y0, b.x0, b.y1, b.x1)
 
 
+_BARE_THOUSANDS = re.compile(r"\d[.,]\d{3}")
 _BARE_100 = re.compile(r"(?<![\d.,])100(?![\d.,%])")
 
 _HEADER_CONTEXT = re.compile(
@@ -354,7 +356,10 @@ class NutritionExtractor:
                     nxt = atoms[i + 1]
                     unit = parse_unit(nxt.text)
                     if unit and nxt.bbox.x0 - a.bbox.x1 < 1.5 * max(h, a.bbox.height):
-                        pv = ParsedValue(pv.value, unit, pv.qualifier)
+                        # Re-parse with the unit so that "1.873" + "kJ" reads as 1873 kJ.
+                        joined = parse_value(f"{a.text} {nxt.text}")
+                        pv = (joined if joined is not None and joined.unit == unit
+                              else ParsedValue(pv.value, unit, pv.qualifier))
                         box = box.union(nxt.bbox)
                         raw = f"{raw} {nxt.text}"
                         conf = min(conf, nxt.confidence)
@@ -517,6 +522,7 @@ class NutritionExtractor:
         table_bottom = max(a.bbox.y1 for a in anchors)
         anchor_lines = {a.line_idx for a in anchors}
         cues: list[tuple[float, str]] = []
+        order: list[tuple[int, float]] = []  # reading position (line, x) of each cue
         for li, line in enumerate(lines):
             if line.bbox.y0 > table_bottom:
                 continue
@@ -524,17 +530,21 @@ class NutritionExtractor:
             norm = normalize_text(text)
             if len(norm) != len(text):
                 continue
+            size_line = bool(SERVING_SIZE_LINE.search(norm)) and li not in anchor_lines
             in_body = li in anchor_lines
             for rx, basis in ((HEADER_100G, "100g"), (_BARE_100, "100g"),
                               (HEADER_SERVING, "serving")):
                 if in_body and rx is not HEADER_100G:
                     continue  # "Energy per serving" inside the table body is not a header
+                if size_line and basis == "100g":
+                    continue  # "Serving size: 30 g (100g)": the 100 g is the weight of the serving
                 for mt in rx.finditer(norm):
                     idx = [i for i, (s, e) in enumerate(offsets) if s < mt.end() and e > mt.start()]
                     if not idx:
                         continue
                     xs = [line.atoms[i].bbox.cx for i in idx]
                     cues.append((sum(xs) / len(xs), basis))
+                    order.append((li, cues[-1][0]))
 
         bases: list[str | None] = [None] * self.max_columns
         known = [c for c in centers if c is not None]
@@ -543,6 +553,13 @@ class NutritionExtractor:
             limit = max(0.75 * spacing, 4 * h)
             # Each cue votes for its nearest column; each column keeps its nearest cue.
             best_cue: dict[int, tuple[float, str]] = {}
+            near = [(o, x, b) for o, (x, b) in sorted(zip(order, cues))
+                    if centers[0] is not None and abs(centers[0] - x) <= limit]
+            if (len([c for c in centers if c is not None]) == 1 and near
+                    and any(b != near[0][2] and o[0] - near[0][0][0] <= 1 for o, _, b in near)):
+                # One value column under a header cell naming both bases ("Per 100 g (1 serving)",
+                # "Per 100ml" over "Serving*"): the first basis named is the column's.
+                cues = [(near[0][1], near[0][2])]
             for x, basis in cues:
                 usable = [k for k, c in enumerate(centers)
                           if c is not None and k not in self._pct_cols]
@@ -565,7 +582,10 @@ class NutritionExtractor:
         for k in self._pct_cols:
             if k < len(bases):
                 bases[k] = "pct"  # "% of reference intake" column without "%" signs
-        usda = bool(USDA_MARKERS.search(doc_text)) and not HEADER_100G.search(doc_text)
+        body_text = normalize_text(" ".join(
+            ln.text_with_offsets()[0] for ln in lines
+            if not SERVING_SIZE_LINE.search(normalize_text(ln.text_with_offsets()[0]))))
+        usda = bool(USDA_MARKERS.search(doc_text)) and not HEADER_100G.search(body_text)
         has_100g_cue = any(b == "100g" for _, b in cues)
         if usda and not has_100g_cue:
             # US "Nutrition Facts": every amount is per serving (2nd column = per container).
@@ -585,9 +605,13 @@ class NutritionExtractor:
         best: dict[str, tuple[float, NutrientValue]] = {}
 
         def offer(key: str, v: Value, score: float) -> None:
+            value = v.parsed.value
+            if (key.startswith("energy") and v.parsed.unit is None and value < 20
+                    and _BARE_THOUSANDS.fullmatch(v.raw.strip())):
+                value *= 1000  # "1.458" without a unit in an energy cell: the dot is a thousands mark
             nv = NutrientValue(
                 key=key,
-                value=v.parsed.value,
+                value=value,
                 unit=v.parsed.unit,
                 raw=v.raw,
                 bbox=v.bbox,

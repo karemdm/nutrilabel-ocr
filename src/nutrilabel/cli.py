@@ -1,7 +1,7 @@
 """Command line interface (no GUI needed).
 
 Exit status of ``read``: 0 when every image gave at least one value, 1 when an image failed
-or had no values, 2 when no image was found or the options are invalid.
+(reading or writing its annotated PNG) or had no values, 2 when no image was found or the options are invalid.
 
     nutrilabel read label.jpg                       # first installed classic engine
     nutrilabel read label.jpg --engine tesseract --json
@@ -73,12 +73,19 @@ def _cmd_read(args: argparse.Namespace) -> int:
         print("error: --annotate saves one image; use --out-dir for several inputs",
               file=sys.stderr)
         return 2
-    reader = NutritionReader(
-        engine=args.engine,
-        languages=args.lang.split(",") if args.lang else None,
-        max_side=args.max_side,
-        auto_rotate=not args.no_rotate,
-    )
+    from nutrilabel.engines import EngineNotAvailable
+
+    langs = [x.strip() for x in args.lang.split(",") if x.strip()] if args.lang else None
+    try:
+        reader = NutritionReader(
+            engine=args.engine,
+            languages=langs,
+            max_side=args.max_side,
+            auto_rotate=not args.no_rotate,
+        )
+    except (EngineNotAvailable, ValueError) as e:  # unknown or not installed engine: invalid options
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     out_dir = Path(args.out_dir) if args.out_dir else None
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -104,7 +111,12 @@ def _cmd_read(args: argparse.Namespace) -> int:
             from nutrilabel.imaging.viz import draw_result
 
             target = (out_dir / f"{path.stem}.annotated.png") if out_dir else Path(args.annotate)
-            draw_result(path, result).save(target)
+            try:
+                draw_result(path, result).save(target)
+            except Exception as e:  # noqa: BLE001 - the values are fine: log, go on with the folder
+                print(f"error: {path}: cannot write {target}: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+                status = 1
         row = {"image": str(path), "engine": result.ocr.engine if result.ocr else ""}
         row.update({k: v.value for k, v in result.nutrients.items()})
         row["warnings"] = " | ".join(result.warnings)

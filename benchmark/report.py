@@ -54,21 +54,29 @@ def _label(engine: str, short: bool = False) -> str:
 def _table(summaries: dict) -> str:
     rows = sorted(summaries.values(), key=lambda s: s["f1"], reverse=True)
     lines = [
-        "| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR s/img (median) |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR value recall (strict) | OCR s/img (median) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for s in rows:
         lat = s.get("ocr_latency_median_s")
+        strict = s.get("ocr_value_recall_strict")
         lines.append(
             f"| {_label(s['engine'])} | **{s['f1']:.3f}** | "
             f"{s['precision']:.3f} | {s['recall']:.3f} | {s['perfect_document_rate']:.1%} | "
-            f"{s['ocr_value_recall']:.1%} | {lat if lat is not None else '-'} |"
+            f"{s['ocr_value_recall']:.1%} | {'-' if strict is None else format(strict, '.1%')} | "
+            f"{lat if lat is not None else '-'} |"
         )
+    empty = {r["engine"]: r.get("empty_documents", 0) for r in rows if r.get("empty_documents")}
     counts = sorted({r["documents"] for r in rows})
     n = f"{counts[-1]} images ({counts[0]} in the row with fewer)" if len(counts) > 1 else (
         f"{counts[0]} images" if counts else "0 images")
     split = rows[0].get("split", "test") if rows else "test"
     lines.append("")
+    if empty:
+        lines.append("*Documents with no gold field and no prediction are not counted as perfect and "
+                     "are left out of the perfect-label rate: "
+                     + ", ".join(f"{e} {c}" for e, c in sorted(empty.items())) + ".*")
+        lines.append("")
     lines.append(f"*{n}, `{split}` split. \\*The reference row uses the dataset's own "
                  "Google Cloud Vision tokens, so it measures the extractor with near-perfect OCR.*")
     return "\n".join(lines)

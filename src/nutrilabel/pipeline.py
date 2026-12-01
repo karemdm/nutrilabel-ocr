@@ -68,15 +68,16 @@ class NutritionReader:
         array, scale = prepare(image, max_side=self.max_side)
         ocr = self.engine.read(array)
         result = self.extractor.extract(ocr)
+        spent = ocr.elapsed_s  # every engine pass counts, also the retries that were discarded
         # VLM engines read rotated text themselves and are slow: no rotation retries.
         text_only = getattr(self.engine, "boxes_are_synthetic", False)
         if self.auto_rotate and not text_only and len(result.nutrients) < self.min_fields:
             for degrees in (90, 270, 180):
                 rotated = rotate(array, degrees)
                 r_ocr = self.engine.read(rotated)
+                spent += r_ocr.elapsed_s
                 candidate = self.extractor.extract(r_ocr)
                 if len(candidate.nutrients) > len(result.nutrients):
-                    r_ocr.elapsed_s += ocr.elapsed_s
                     candidate.ocr = _unrotate(r_ocr, degrees, array.shape[1], array.shape[0])
                     for nv in candidate.nutrients.values():
                         if nv.bbox is not None:
@@ -85,6 +86,8 @@ class NutritionReader:
                     result = candidate
                 if len(result.nutrients) >= self.min_fields:
                     break
+        if result.ocr is not None:
+            result.ocr.elapsed_s = spent
         result.ocr = _rescale(result.ocr, scale) if result.ocr else None
         if scale != 1.0:
             for nv in result.nutrients.values():

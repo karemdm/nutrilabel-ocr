@@ -191,7 +191,10 @@ label.jpg  (engine: rapidocr, OCR 0.41s)
 | `--max-side N` | Longest image side sent to the OCR (default 1600 px) |
 | `--no-rotate` | Disable the retry with the photo rotated by 90/270/180 degrees |
 
-Exit status: `0` when every image gave at least one value, `1` when an image failed or had no values, `2` when no image was found or the options are invalid.
+With `--json` and several images, one JSON object is printed per image, one after another (not a single array).
+An unknown or not-installed `--engine` is an invalid option (exit `2`).
+
+Exit status: `0` when every image gave at least one value, `1` when an image failed (reading, or writing its annotated PNG; the run continues with the next image) or had no values, `2` when no image was found or the options are invalid.
 
 ### Web interface
 
@@ -209,7 +212,11 @@ Options: `-e/--engine` (preselected engine), `--host` (default `127.0.0.1`), `--
 - **Export CSV / JSON** downloads the results of every processed image.
 
 The server uses only the Python standard library (no web framework), runs locally
-and binds to `127.0.0.1` by default.
+and binds to `127.0.0.1` by default. It serves one page and two endpoints, accepts uploads up
+to 30 MB (and at most 80 megapixels per image), refuses cross-origin uploads, and, while bound
+to a loopback address, refuses requests whose `Host` header is not `localhost`, `127.0.0.1` or
+`[::1]` (DNS rebinding). It has no authentication: do not expose it with `--host 0.0.0.0` on an
+untrusted network.
 
 ### Python API
 
@@ -246,12 +253,14 @@ NutritionExtractor().extract(text_to_words("| Fat | 3.2 g |\n| Salt | 0.1 g |"))
 
 ```bash
 docker build -t nutrilabel .
-docker run --rm -p 7860:7860 nutrilabel                          # web interface on :7860
+docker run --rm -p 127.0.0.1:7860:7860 nutrilabel                # web interface on :7860
 docker run --rm -v "$PWD:/data" nutrilabel \
     nutrilabel read /data/photos --csv /data/results.csv          # CLI on a folder
 ```
 
-The image ships Tesseract (7 languages) and RapidOCR.
+The image ships Tesseract (7 languages) and RapidOCR. Inside the container the server binds
+to `0.0.0.0` (it has to, to be reachable), and the interface has no login: publish the port on
+`127.0.0.1` as above, not as a bare `-p 7860:7860`, unless the network is trusted.
 
 ## OCR engines
 
@@ -305,18 +314,21 @@ Only free, open-weight models are wired in; no paid API is called. More in
 
 ```mermaid
 flowchart LR
-    A[Photo] --> B[Preprocess<br/>EXIF, resize]
+    A[Photo] --> B["Preprocess<br/>EXIF rotation, resize to max_side"]
     B --> C{OCR engine}
     C -->|words + boxes| D[Words]
-    C -->|markdown / HTML| T[Grid layout<br/>text_to_words] --> D
-    D --> E[Atoms and lines]
-    E --> F[Anchors<br/>nutrient names, 16 languages]
-    E --> G[Value candidates<br/>4,5 g / 1873 kJ / &lt;0.5 g]
-    F --> H[Row matching<br/>skew, shift, kJ/kcal stacks]
+    C -->|markdown / HTML| T["Grid layout<br/>text_to_words"] --> D
+    D --> E["Atoms and lines<br/>sideways text: rotated frame"]
+    E --> F["Anchors<br/>nutrient names, 16 languages"]
+    E --> G["Value candidates<br/>4,5 g / 1873 kJ / &lt;0.5 g"]
+    F --> H["Row matching<br/>skew, shift, kJ/kcal stacks"]
     G --> H
-    H --> I[Column basis<br/>per 100 g / per serving / % RI]
-    I --> J[Sanity checks<br/>repair lost decimals]
-    J --> K[ExtractionResult<br/>JSON / CSV]
+    H -->|3+ names on one row| X["Transposed table<br/>swap x/y, match again"]
+    H --> I["Column basis<br/>per 100 g / per serving / % RI"]
+    X --> I
+    I --> J["Sanity checks<br/>repair lost decimals"]
+    J --> K["ExtractionResult<br/>JSON / CSV"]
+    K -->|fewer than min_fields| R["Retry the photo rotated<br/>90 / 270 / 180 degrees"] --> C
 ```
 
 1. **Words to atoms and lines.** Line-level boxes (PaddleOCR, RapidOCR, EasyOCR...) are split into word atoms with interpolated boxes, then grouped into text lines.
@@ -339,33 +351,34 @@ curved packs, glare, many languages.
 **Metric.** For each image, every predicted field (`fat_100g`, `energy_kcal_serving`, ...)
 is compared with the annotation (1 % tolerance, mg/g normalised). A wrong value counts as
 a false positive *and* a false negative. We report field-level precision, recall and F1,
-the share of labels read perfectly, how many annotated numbers the OCR saw at all, and
-OCR latency.
+the share of labels read perfectly, how many annotated numbers the OCR saw at all (a lenient and a
+strict version, see [docs/benchmark.md](docs/benchmark.md)), and OCR latency.
 
 ### Results (test split)
 
-| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR s/img |
-|---|---:|---:|---:|---:|---:|---:|
-| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.834** | 0.887 | 0.787 | 41.9 % | 98.0 % | - |
-| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.742** | 0.774 | 0.712 | 20.1 % | 95.8 % | 119.0 |
-| `rapidocr` (ONNX, CPU) | **0.730** | 0.856 | 0.636 | 17.6 % | 88.3 % | 5.7 |
-| `doctr` | 0.699 | 0.808 | 0.617 | 18.1 % | 80.6 % | 4.1 |
-| `easyocr` | 0.544 | 0.677 | 0.454 | 6.0 % | 52.3 % | 8.6 |
-| `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | |
-| `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | |
+| Engine | F1 | Precision | Recall | Perfect labels | OCR value recall | OCR value recall (strict) | OCR s/img |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Reference OCR (Google Cloud Vision tokens shipped with the dataset)* | **0.848** | 0.901 | 0.801 | 43.7 % | 98.0 % | 95.0 % | - |
+| YOLO26-s text detector + PP-OCRv6 recognizer (`ultralytics:s`) | **0.770** | 0.806 | 0.738 | 22.1 % | 95.8 % | 93.8 % | 119.0 |
+| `rapidocr` (ONNX, CPU) | **0.742** | 0.869 | 0.646 | 19.1 % | 88.3 % | 83.8 % | 5.7 |
+| `doctr` | 0.730 | 0.847 | 0.642 | 20.1 % | 80.6 % | 75.9 % | 4.1 |
+| `easyocr` | 0.549 | 0.684 | 0.459 | 6.0 % | 52.5 % | 45.4 % | 8.6 |
+| `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | | |
+| `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | | |
 
 \* The reference row feeds the dataset's own OCR tokens to the extractor, so it measures
 the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated values are
-recovered, with ~89 % precision, on real photos, without any training. The extractor was
-tuned on the train split only; the test split was held out. The open-source rows were run
+recovered, with ~90 % precision, on real photos, without any training. The extractor was
+tuned on the train split; some column-basis rules were informed by errors on test-split
+photos (see the hard-image comparison below), so the test numbers are not a strictly
+held-out measurement. The open-source rows were run
 on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
-`ultralytics:s` has the highest F1 (0.742) thanks to recall: it reads 95.8 % of the annotated
-numbers and recovers more fields (recall 0.712 against 0.636). `rapidocr` is more precise
-(0.856 against 0.774) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
-remains the practical default; the F1 gap between the two is 0.012 on 199 images and was not
-tested for significance. On the 10 worst images of `ultralytics:s`, the larger `ultralytics:x`
-detector raised the F1 of 4 and the mean from 0.041 to 0.104; three of the four images that stay at 0 are
-extraction errors rather than OCR errors
+`ultralytics:s` has the highest F1 (0.770) thanks to recall: it reads 95.8 % of the annotated
+numbers and recovers more fields (recall 0.738 against 0.646). `rapidocr` is more precise
+(0.869 against 0.806) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
+remains the practical default; the F1 gap between the two is 0.028 on 199 images and was not
+tested for significance. On 10 hard images (selected as the lowest-scoring of `ultralytics:s`), the larger `ultralytics:x` detector
+raises the F1 of 4 of the 10 and the mean from 0.441 to 0.506
 ([details](docs/benchmark.md#hard-image-comparison)). Other engines can be added by running the benchmark on your machine (it downloads
 650 MB of images and the engines' models), which also updates
 [docs/benchmark_results.md](docs/benchmark_results.md) and the charts below.

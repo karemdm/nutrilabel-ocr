@@ -22,6 +22,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+MAX_PIXELS = 80_000_000  # a small PNG can expand to gigabytes of pixels: refuse before decoding
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
 
 _LOCK = threading.Lock()  # OCR models are not guaranteed to be thread-safe
 _READERS: dict[str, Any] = {}
@@ -31,7 +33,7 @@ def page_html(preloaded: dict | None = None) -> str:
     """The single-page UI. ``preloaded`` renders a static snapshot (used for docs)."""
     html = resources.files("nutrilabel.ui").joinpath("index.html").read_text(encoding="utf-8")
     if preloaded is not None:
-        payload = json.dumps(preloaded, ensure_ascii=False).replace("</", "<\\/")
+        payload = json.dumps(preloaded, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
         html = html.replace("<!--PRELOADED-->", f"<script>window.__PRELOADED__ = {payload};</script>")
     return html
 
@@ -43,6 +45,13 @@ def analyse_image(data: bytes, engine: str, name: str = "image") -> dict[str, An
     from nutrilabel.pipeline import NutritionReader
 
     try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as probe:  # reads the header only
+            w, h = probe.size
+        if w * h > MAX_PIXELS:
+            return {"name": name, "error": f"image too large ({w}x{h} px, max "
+                                           f"{MAX_PIXELS // 1_000_000} megapixels)"}
         image = load_image(data)
     except Exception as e:  # noqa: BLE001 - unreadable file
         return {"name": name, "error": f"cannot open image: {e}"}
@@ -90,6 +99,7 @@ def _data_url(img, max_side: int = 1400) -> str:
 
 class _Handler(BaseHTTPRequestHandler):
     default_engine = "auto"
+    loopback_only = False  # set by serve() when bound to a loopback address
     server_version = "nutrilabel-ui"
 
     def log_message(self, fmt: str, *args: Any) -> None:  # quieter console
@@ -108,6 +118,18 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8")
 
+    def _host_ok(self) -> bool:
+        """Bound to loopback: only answer requests addressed to a loopback name.
+
+        A DNS-rebinding page ("evil.example" resolving to 127.0.0.1) sends its own name in
+        the Host header, so it is refused even though its Origin matches its Host.
+        """
+        if not self.loopback_only:
+            return True
+        host = self.headers.get("Host", "").strip().lower()
+        name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+        return name in LOOPBACK_HOSTS
+
     def _same_origin(self) -> bool:
         """Refuse uploads posted by other web sites the user happens to visit."""
         origin = self.headers.get("Origin")
@@ -117,6 +139,9 @@ class _Handler(BaseHTTPRequestHandler):
         return urlparse(origin).netloc == host
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            self._send(403, b"forbidden host", "text/plain")
+            return
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             self._send(200, page_html().encode("utf-8"), "text/html; charset=utf-8")
@@ -134,6 +159,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
+            return
         url = urlparse(self.path)
         if url.path != "/api/read":
             self._send(404, b"not found", "text/plain")
@@ -166,7 +194,10 @@ class _Handler(BaseHTTPRequestHandler):
 
 def serve(host: str = "127.0.0.1", port: int = 8765, engine: str = "auto",
           open_browser: bool = True) -> None:
-    handler = type("Handler", (_Handler,), {"default_engine": engine})
+    handler = type("Handler", (_Handler,), {
+        "default_engine": engine,
+        "loopback_only": host.lower() in ("localhost", "127.0.0.1", "::1"),
+    })
     httpd = ThreadingHTTPServer((host, port), handler)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}"
     print(f"nutrilabel UI running on {url}  (Ctrl+C to stop)")

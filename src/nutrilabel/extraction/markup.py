@@ -18,7 +18,7 @@ LINE_H = 20.0  # height of a word box
 CHAR_W = 10.0  # width of one character
 CELL_GAP = 40.0  # horizontal gap between table cells
 
-_TAG = re.compile(r"<[^>]+>")
+_TAG = re.compile(r"</?[A-Za-z!][^>]*>")  # real tags only: "<0.5 g" is a value, not a tag
 _HTML_ROW = re.compile(r"<tr\b[^>]*>(.*?)</tr>", re.I | re.S)
 _HTML_CELL = re.compile(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", re.I | re.S)
 _MD_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")

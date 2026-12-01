@@ -218,13 +218,18 @@ def paddle_v2_to_words(result: list[Any] | None) -> list[Word]:
     return words
 
 
+def _seq(value: Any) -> list[Any]:
+    """``None`` -> ``[]``; arrays and tuples -> list (``value or []`` fails on numpy arrays)."""
+    return [] if value is None else list(value)
+
+
 def paddle_v3_to_words(result: list[Any] | None) -> list[Word]:
     """Convert PaddleOCR 3.x ``.predict()`` results (``rec_texts`` / ``rec_polys``) to words."""
     words: list[Word] = []
     for page in result or []:
         get = page.get if hasattr(page, "get") else lambda k, d=None, p=page: getattr(p, k, d)
-        texts = get("rec_texts", []) or []
-        scores = get("rec_scores", []) or []
+        texts = _seq(get("rec_texts", []))
+        scores = _seq(get("rec_scores", []))
         polys = get("rec_polys", None)
         if polys is None or len(polys) == 0:
             polys = get("dt_polys", None)
@@ -281,9 +286,9 @@ def rapidocr_to_words(output: Any) -> list[Word]:
     words: list[Word] = []
     # rapidocr >= 2: an object with .boxes / .txts / .scores
     if hasattr(output, "txts"):
-        boxes = output.boxes if output.boxes is not None else []
-        txts = output.txts or ()
-        scores = output.scores or ()
+        boxes = _seq(output.boxes)
+        txts = _seq(output.txts)
+        scores = _seq(output.scores)
         for pts, text, score in zip(boxes, txts, scores):
             words.append(Word(str(text), BBox.from_points(pts), float(score)))
         return words
