@@ -45,7 +45,7 @@ All definitions are as implemented in `evaluation/metrics.py`.
 
 ## What the benchmark does not do
 
-- **No pipeline-level rotation retry (known gap).** `evaluate_engine` runs `engine.read` once on the prepared image and gives the words to `NutritionExtractor`; the extractor's own sideways-text handling applies, but `NutritionReader`'s retry on the photo rotated by 90/270/180 degrees does not. Scores are therefore a slight underestimate of what the Python API or CLI gives on sideways photos. Closing the gap needs fresh OCR of the rotated images (the cache only holds the upright reading), so it is deliberately not done here.
+- **No pipeline-level rotation retry.** `evaluate_engine` runs `engine.read` once on the prepared image and gives the words to `NutritionExtractor`; the extractor's own sideways-text handling applies, but `NutritionReader`'s retry on the photo rotated by 90/270/180 degrees does not. Scores are therefore a slight underestimate of what the Python API or CLI gives on sideways photos. Reproducing it would need fresh OCR of the rotated images (the cache only holds the upright reading), so the benchmark does not do it.
 - **Cache validation.** A cached OCR file lives at engine folder plus `idx`, and also stores a `cache_meta` entry: the split, `--max-side` and the engine's public simple-typed options (languages, `psm`, `size`, ...; snapshotted when the engine is first used). On read a mismatch is a cache miss and the OCR is run again and overwrites the file. Files without metadata are accepted as they are, with a one-time warning, because their settings cannot be verified (`train` and `test` both count `idx` from 0, so use separate `--out` directories if you mix splits with old caches). Engine variants such as `ultralytics:s` and `ultralytics:x` have separate folders.
 - **Documents that failed** (`errors`) count all their gold fields as missed but are left out of the OCR value recall, which makes that figure slightly optimistic when `errors` is above 0 (it is 0 in the recorded runs).
 - **Held-out test split.** The extractor was developed on the train split, but some of its rules (for example the column-basis assignment shown under "Hard-image comparison") were informed by errors on test images, so the test split is not strictly unseen. Compare engines with each other on it; do not read the absolute numbers as a clean generalisation estimate.
@@ -125,27 +125,27 @@ The base engine must already have a `predictions.jsonl` from `benchmark.run`. Pe
 
 The results are a sample of N images chosen as the base engine's worst, so they are not comparable to the full-split numbers (the base engine is biased low on this sample by construction, and picking the worst documents of one engine favours any other engine through regression to the mean: part of the gain of the candidate is selection effect, not detector quality).
 
-Results (test split, 10 images selected as the lowest-scoring of `ultralytics:s`, stored in `benchmark/results/compare_ultralytics-s_vs_ultralytics-x.json`; F1 is scored with the current extractor from the cached OCR of both detectors):
+Results (test split, 10 images selected as the lowest-scoring of `ultralytics:s`, stored in `benchmark/results/compare_ultralytics-s_vs_ultralytics-x.json`; F1 is scored from the cached OCR of both detectors):
 
-| idx | F1 `s` | F1 `x` | OCR s `s` | OCR s `x` |
-|---:|---:|---:|---:|---:|
-| 48 | 1.000 | 1.000 | 107.1 | 65.7 |
-| 51 | 1.000 | 1.000 | 127.6 | 112.1 |
-| 53 | 1.000 | 1.000 | 68.9 | 55.5 |
-| 61 | 0.875 | 0.875 | 1115.9 | 987.4 |
-| 173 | 0.000 | 0.111 | 142.8 | 125.2 |
-| 184 | 0.000 | 0.125 | 125.1 | 176.0 |
-| 120 | 0.057 | 0.057 | 507.6 | 617.6 |
-| 124 | 0.235 | 0.500 | 344.5 | 290.2 |
-| 21 | 0.118 | 0.267 | 249.7 | 208.2 |
-| 99 | 0.125 | 0.125 | 88.4 | 76.2 |
-| **mean** | **0.441** | **0.506** | 287.8 | 271.4 |
+| idx | F1 `s` | F1 `x` |
+|---:|---:|---:|
+| 48 | 1.000 | 1.000 |
+| 51 | 1.000 | 1.000 |
+| 53 | 1.000 | 1.000 |
+| 61 | 0.875 | 0.875 |
+| 173 | 0.000 | 0.111 |
+| 184 | 0.000 | 0.125 |
+| 120 | 0.057 | 0.057 |
+| 124 | 0.235 | 0.500 |
+| 21 | 0.118 | 0.267 |
+| 99 | 0.125 | 0.125 |
+| **mean** | **0.441** | **0.506** |
 
 Reading:
 
 - The larger `x` detector scores higher than `s` on 4 of the 10 images (idx 173, 184, 124 and 21) and equal on the other 6; the mean F1 is 0.441 for `s` and 0.506 for `x`.
 - Idx 48, 51 and 53 score 1.000 with both detectors: the cached OCR text contains the nutrition values and the extractor assigns the right basis (gold per 100 g for idx 48 and 53, per serving for idx 51) despite their headers ("Por 100 g (1 Porción)" over a single column, a stacked header "Per 100ml" over "Serving*", and a line "Serv. Size/Porción/Portion (100g)" whose 100 g is not a column header); see `docs/architecture.md`. Idx 61 is a very large photo (2236x4160 px, 836 words read) with the table among other text on the pack; it scores 0.875 with both detectors. The remaining images stay low with both detectors because the OCR text there is not a usable nutrition table. These are readings of the cached OCR and predictions, not a controlled ablation.
-- This is a sample of 10 images chosen as the worst cases of the base engine, so it is not comparable to the full-split F1 (0.770): the base engine is biased low on it by construction, and a mean over 10 images is a noisy estimate. OCR time per image is also noisy here (idx 61 alone took about 1000 s with both detectors); these figures are not a speed comparison of the two sizes.
+- This is a sample of 10 images chosen as the worst cases of the base engine, so it is not comparable to the full-split F1 (0.770): the base engine is biased low on it by construction, and a mean over 10 images is a noisy estimate. Per-image OCR time is stored in the comparison file but is hardware-dependent and not a speed comparison of the two sizes.
 
 ## Outputs
 
@@ -164,7 +164,7 @@ Reading:
 
 Source: `benchmark/results/summary.json`, `test` split. The full table (every engine that has been run, with the latency column) is generated into [benchmark_results.md](benchmark_results.md) by `python -m benchmark.report`, and the per-nutrient chart is `assets/per_nutrient_f1.png`; this page does not repeat the numbers so they cannot drift apart.
 
-Engines without a row there have not been run yet: run `python -m benchmark.run --engines <name>` with the engine installed, then `python -m benchmark.report`. The reference row measures the extractor with the dataset's own OCR tokens (see above), so do not read it as the accuracy of any OCR engine.
+Engines without a row there have no recorded run: run `python -m benchmark.run --engines <name>` with the engine installed, then `python -m benchmark.report`. The reference row measures the extractor with the dataset's own OCR tokens (see above), so do not read it as the accuracy of any OCR engine.
 
 `summary.json` records 199 documents for every row (the whole test split).
 
