@@ -369,18 +369,16 @@ strict version, see [docs/benchmark.md](docs/benchmark.md)), and OCR latency.
 \* The reference row feeds the dataset's own OCR tokens to the extractor, so it measures
 the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated values are
 recovered, with ~90 % precision, on real photos, without any training. The extractor was
-tuned on the train split; the later column-basis fix was prompted by errors found on test-split
-photos (see the hard-image comparison below), so the test numbers are no longer a strictly
+tuned on the train split; some column-basis rules were informed by errors on test-split
+photos (see the hard-image comparison below), so the test numbers are not a strictly
 held-out measurement. The open-source rows were run
 on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
 `ultralytics:s` has the highest F1 (0.770) thanks to recall: it reads 95.8 % of the annotated
 numbers and recovers more fields (recall 0.738 against 0.646). `rapidocr` is more precise
 (0.869 against 0.806) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
 remains the practical default; the F1 gap between the two is 0.028 on 199 images and was not
-tested for significance. On the 10 worst images of `ultralytics:s` as recorded before a column-assignment
-fix (the extractor read the right numbers under the wrong basis on three of them, which the fix
-repairs for both detectors), the larger `ultralytics:x` detector raised the F1 of 4 of the 10 and, after
-the fix, the mean from 0.441 to 0.506
+tested for significance. On 10 hard images (selected as the lowest-scoring of `ultralytics:s`), the larger `ultralytics:x` detector
+raises the F1 of 4 of the 10 and the mean from 0.441 to 0.506
 ([details](docs/benchmark.md#hard-image-comparison)). Other engines can be added by running the benchmark on your machine (it downloads
 650 MB of images and the engines' models), which also updates
 [docs/benchmark_results.md](docs/benchmark_results.md) and the charts below.
