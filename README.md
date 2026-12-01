@@ -11,7 +11,7 @@
 
 <img src="docs/assets/demo.gif" alt="Package photo in, OCR boxes, extracted nutrient table out" width="820">
 
-<sub>Package photos rendered by the test suite and read by Tesseract, which misreads a few fields (16/18 and 15/18 correct on two of the packs); the benchmark numbers below are on real photos.</sub>
+<sub>Package photos rendered by the test suite and read by Tesseract (16/18 and 15/18 fields correct on two of the packs); the benchmark numbers below are on real photos.</sub>
 
 </div>
 
@@ -131,7 +131,6 @@ From the project folder, in a Command Prompt:
 ```bat
 scripts\run_all.bat          :: install, tests, benchmark on 30 real photos, report, demo GIF, UI screenshot
 scripts\run_all.bat full     :: same with the 199 test photos
-scripts\publish.bat          :: commit and push to GitHub (create the empty repository first)
 nutrilabel ui                :: open the web interface
 ```
 
@@ -264,13 +263,12 @@ to `0.0.0.0` (it has to, to be reachable), and the interface has no login: publi
 
 ## OCR engines
 
-Should the project offer several engines or pick one? **Several, behind one parameter.**
-There is no single best engine for every deployment: accuracy, speed, install size,
-hardware (CPU vs GPU) and licence all trade off against each other. The benchmark below
-measures those trade-offs on real photos. `engine="auto"` picks the first installed engine
+The package offers several engines behind one parameter, because no single engine is best
+for every deployment: accuracy, speed, install size, hardware (CPU vs GPU) and licence all
+trade off against each other. The benchmark below measures those trade-offs on real photos. `engine="auto"` picks the first installed engine
 of a fixed preference list (classic engines only, so `auto` never downloads gigabytes of VLM
 weights). The list favours light, fast, permissively licensed engines: the `ultralytics`
-engine has the highest F1 of the engines measured so far, but it is an optional extra,
+engine has the highest F1 of the engines in the results, but it is an optional extra,
 AGPL-3.0 and far slower, so it is last in the list and is chosen only by name
 (`engine="ultralytics"`).
 
@@ -363,20 +361,20 @@ strict version, see [docs/benchmark.md](docs/benchmark.md)), and OCR latency.
 | `rapidocr` (ONNX, CPU) | **0.742** | 0.869 | 0.646 | 19.1 % | 88.3 % | 83.8 % | 5.7 |
 | `doctr` | 0.730 | 0.847 | 0.642 | 20.1 % | 80.6 % | 75.9 % | 4.1 |
 | `easyocr` | 0.549 | 0.684 | 0.459 | 6.0 % | 52.5 % | 45.4 % | 8.6 |
-| `paddleocr`, `surya`, `tesseract` | not benchmarked yet: run `make benchmark` | | | | | | |
+| `paddleocr`, `surya`, `tesseract` | not in the recorded results: run `make benchmark` | | | | | | |
 | `paddleocr-vl`, `olmocr`, `glm-ocr`, `chandra`, ... (GPU) | run `python -m benchmark.run --engines all-vlm` | | | | | | |
 
 \* The reference row feeds the dataset's own OCR tokens to the extractor, so it measures
 the **extraction** quality with near-perfect OCR: about 4 out of 5 annotated values are
 recovered, with ~90 % precision, on real photos, without any training. The extractor was
-tuned on the train split; some column-basis rules were informed by errors on test-split
+developed on the train split; some column-basis rules are informed by errors on test-split
 photos (see the hard-image comparison below), so the test numbers are not a strictly
 held-out measurement. The open-source rows were run
-on CPU (OCR time is the median per image in seconds, as the benchmark recorded it). Among them,
+on CPU; OCR time is the median per image in seconds and depends on the hardware, so compare it between engines rather than as an absolute figure. Among them,
 `ultralytics:s` has the highest F1 (0.770) thanks to recall: it reads 95.8 % of the annotated
 numbers and recovers more fields (recall 0.738 against 0.646). `rapidocr` is more precise
-(0.869 against 0.806) and its recorded median OCR time is 5.7 s against 119.0 s, so for most uses it
-remains the practical default; the F1 gap between the two is 0.028 on 199 images and was not
+(0.869 against 0.806) and far faster (see the OCR time column), so for most uses it
+is the practical default; the F1 gap between the two is 0.028 on 199 images and was not
 tested for significance. On 10 hard images (selected as the lowest-scoring of `ultralytics:s`), the larger `ultralytics:x` detector
 raises the F1 of 4 of the 10 and the mean from 0.441 to 0.506
 ([details](docs/benchmark.md#hard-image-comparison)). Other engines can be added by running the benchmark on your machine (it downloads
@@ -391,7 +389,7 @@ Real photos from the test split read by `rapidocr` (values highlighted in the co
 
 <p align="center"><img src="docs/assets/real_examples.gif" alt="Real Open Food Facts photos read by rapidocr" width="820"></p>
 
-The same kind of gallery for the `ultralytics:s` engine (YOLO26-s text detector + PP-OCRv6 recognizer); six test-split photos from its cached benchmark OCR, picked among those it reads without false values (three tiny-text or partly missed photos left out by hand):
+The same kind of gallery for the `ultralytics:s` engine (YOLO26-s text detector + PP-OCRv6 recognizer): six test-split photos from its cached benchmark OCR, chosen among those it reads without false values (photos with tiny text or partly missed values are excluded from the gallery):
 
 <p align="center"><img src="docs/assets/real_examples_ultralytics.gif" alt="Real Open Food Facts photos read by ultralytics:s" width="820"></p>
 
@@ -481,7 +479,7 @@ welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Limitations
 
 - The extractor is rule-based: unusual layouts (values printed *left* of the names, tables split over two panels, heavily curved packs) can be missed. Warnings in the result tell you when something looks off.
-- Ten nutrients per 100 g / per serving are extracted; serving size, vitamins and minerals are not reported yet.
+- Ten nutrients per 100 g / per serving are extracted; serving size, vitamins and minerals are not reported.
 - Vision-language engines give no word positions, so their results cannot be highlighted on the photo.
 - OCR quality dominates the end result; check the benchmark before choosing an engine, and review extracted values before using them for anything that matters (diet, health or compliance decisions).
 
@@ -489,5 +487,4 @@ welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Code: [MIT](LICENSE).
 - Benchmark data and the test fixtures in `tests/fixtures/`: [Open Food Facts](https://world.openfoodfacts.org/) contributors, [CC-BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) ([dataset card](https://huggingface.co/datasets/openfoodfacts/nutrient-detection-layout)).
-- OCR engines and models belong to their authors and keep their own licences (table above); some model weights restrict commercial use. This repository is a non-commercial research / portfolio project.
-- All code is covered by the test-suite; please report any issue.
+- OCR engines and models belong to their authors and keep their own licences (table above); some model weights restrict commercial use. This repository is a non-commercial research project.
