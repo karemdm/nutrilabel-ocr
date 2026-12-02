@@ -51,6 +51,7 @@ packages = ["src/nutrilabel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
+pythonpath = ["."]  # the benchmark package at the repo root is imported by its tests
 addopts = "-q --doctest-modules --ignore=benchmark"
 markers = ["slow: needs an OCR engine binary (Tesseract)"]
 
